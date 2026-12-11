@@ -21,7 +21,10 @@ from read_parquet($parquet, hive_partitioning=true)
 
 def make_tables(dest_db: DuckDBPyConnection, parquet_location: str):
     dest_db.execute(
-        f"create table leg_stats as from read_parquet('{parquet_location}/leg_stats.parquet/*/*', hive_partitioning=true) select * order by month, hour, dataSource"
+        f"create table leg_stats as from read_parquet('{parquet_location}/leg_stats.parquet/*/*', hive_partitioning=true, hive_types={{'month': DATE}}) select * order by month, hour, dataSource"
+    )
+    dest_db.execute(
+        "create table partitions as select distinct month from leg_stats order by month"
     )
     dest_db.execute(f"""
     create table datasources as from '{parquet_location}/datasources.parquet' join leg_stats using(dataSource) select distinct dataSource, dataSourceName;

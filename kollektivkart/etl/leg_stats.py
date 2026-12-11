@@ -72,7 +72,7 @@ with hourly as (
     dataSource, 
     from_stop, 
     to_stop,
-    date_trunc('month', operatingDate) as month,
+    date_trunc('month', operatingDate) :: date as month,
     extract(hour from start_time) as hour,
     quantile_disc(
       actual_duration, .75
@@ -92,7 +92,7 @@ with hourly as (
     dataSource,
     from_stop, 
     to_stop,
-    date_trunc('month', operatingDate) as month,
+    date_trunc('month', operatingDate) :: date as month,
     median(actual_duration) :: int2 as monthly_duration,
       quantile_disc(
       actual_duration, .75
