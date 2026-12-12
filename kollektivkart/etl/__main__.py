@@ -51,6 +51,7 @@ set threads = {threads};
 set memory_limit = '{mem_limit}GB';
 install spatial;
 load spatial;
+set geometry_always_xy = true;
 """
 
 

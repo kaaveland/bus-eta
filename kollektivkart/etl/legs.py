@@ -176,7 +176,7 @@ select
   lon as to_lon,
   lag(lat) over w as from_lat,
   lag(lon) over w as from_lon,
-  st_distance_spheroid(st_point(from_lat, from_lon), st_point(to_lat, to_lon)) :: int as air_distance_meters
+  st_distance_spheroid(st_point(from_lon, from_lat), st_point(to_lon, to_lat)) :: int as air_distance_meters
 window w as (
   partition by (operatingDate, serviceJourneyId) order by sequenceNr asc
 )
