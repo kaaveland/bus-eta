@@ -25,6 +25,18 @@ def close_db(r):
     return r
 
 
+@server.after_request
+def set_route_header(r):
+    # Expose the matched route pattern (never the concrete path) so Caddy can
+    # log it and we can group request latency per endpoint. url_rule is None
+    # when routing failed (404/405), in which case we leave the header out.
+    # after_request also runs for responses from error handlers and for
+    # unhandled exceptions turned into a 500.
+    if flask.request.url_rule is not None:
+        r.headers["X-Route"] = flask.request.url_rule.rule
+    return r
+
+
 @server.get("/ready")
 def ready():
     return jsonify(dict(state="up"))

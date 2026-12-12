@@ -25,6 +25,7 @@ dev = [
     "seaborn>=0.13.2",
     "toml>=0.10.2",
     "basedpyright>=1.40.2",
+    "pytest>=9.2.0",
 ]
 scripts = [
     "google-cloud-bigquery-storage>=2.43.0",
@@ -35,3 +36,7 @@ scripts = [
 
 [tool.uv]
 exclude-newer = "7 days"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
