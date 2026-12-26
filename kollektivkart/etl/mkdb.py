@@ -1,5 +1,6 @@
 """
-Export the tables the webapp needs from the lake into stats.db.
+Export the tables the webapp needs from the lake into stats.db, and stops
+and quays to Parquet for other apps that read the data folder.
 """
 
 import logging
@@ -27,7 +28,27 @@ create table stats.arrivals_stats as
 """
 
 
+def export_parquet(db: DuckDBPyConnection, root: str, table: str):
+    """
+    Write `table` to {root}/{table}.parquet for other apps that read the data
+    folder (forsinka reads stops and quays). The file is written next to the
+    destination and renamed into place, so readers never see a partial file.
+    """
+    dest = os.path.join(root, f"{table}.parquet")
+    (fd, tmp) = tempfile.mkstemp(suffix=".parquet.tmp", dir=root)
+    os.close(fd)
+    try:
+        db.execute(f"copy {table} to '{tmp}' (format parquet)")
+        os.replace(tmp, dest)
+        logging.info("Placed %s at %s", table, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def run_job(db: DuckDBPyConnection, root: str):
+    for table in ["stops", "quays"]:
+        export_parquet(db, root, table)
     (fd, db_f) = tempfile.mkstemp(suffix=".db", dir=root)
     os.close(fd)
     os.unlink(db_f)

@@ -62,7 +62,7 @@ create table if not exists stops (
   alternativeNames struct(name varchar)[],
   tariffZoneRefs struct("version" bigint, ref varchar)[],
   fareZoneRefs struct("version" bigint, ref varchar)[],
-  validBetween struct(todate timestamptz, fromdate timestamptz),
+  validBetween struct("toDate" timestamptz, "fromDate" timestamptz),
   parentRef struct(ref varchar, "version" bigint)
 );
 
