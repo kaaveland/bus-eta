@@ -1,25 +1,30 @@
-import React, {useEffect, useState} from 'react';
-import Plot from 'react-plotly.js';
-import {getRow, type Hour, type LegStats, type Partition} from "../api.ts";
+import React, { useEffect, useState } from "react";
+import Plot from "react-plotly.js";
+import { getRow, type Hour, type LegStats, type Partition } from "../api.ts";
 
 export interface MapView {
-  lat: number,
-  lon: number,
-  zoom: number
+  lat: number;
+  lon: number;
+  zoom: number;
 }
 
 interface MapProps {
-  name: string,
-  partition: Partition,
-  showHour: Hour,
-  dataSource?: string
-  lineRef?: string
-  data: LegStats,
-  view: MapView,
-  onRelayout: (view: MapView) => void
+  name: string;
+  partition: Partition;
+  showHour: Hour;
+  dataSource?: string;
+  lineRef?: string;
+  data: LegStats;
+  view: MapView;
+  onRelayout: (view: MapView) => void;
 }
 
-const tooltipFrom = (partition: Partition, hour: number, i: number, stats: LegStats) => {
+const tooltipFrom = (
+  partition: Partition,
+  hour: number,
+  i: number,
+  stats: LegStats,
+) => {
   const {
     name,
     to_stop,
@@ -35,25 +40,34 @@ const tooltipFrom = (partition: Partition, hour: number, i: number, stats: LegSt
     hourly_deviation,
     monthly_delay,
     hourly_count,
-    monthly_count
+    monthly_count,
   } = getRow(i, stats);
 
   return `${data_source} <b>${name}</b><br>
 Air distance ${air_distance_meters}m<br>
-Stats for ${partition.year}/${partition.month} between ${hour}:00-${hour+1}:00<br><br>
+Stats for ${partition.year}/${partition.month} between ${hour}:00-${hour + 1}:00<br><br>
 Rush intensity ${rush_intensity}<br>
 Takes around ${hourly_duration}s-${hourly_quartile}s now vs ${monthly_duration}s normally<br>
 Average ${mean_hourly_duration}s travel time now vs ${mean_monthly_duration}s rest of day<br>
 Delayed ${hourly_delay}s at ${to_stop} now vs ${monthly_delay}s normally<br>
 Collects ${hourly_deviation}s delay on this stretch<br>
 ${hourly_count} vehicle registrations this hour of ${monthly_count} this month
-<extra></extra>`
+<extra></extra>`;
 };
 
 export const MapComponent: React.FC<MapProps> = (props) => {
-  const {name, partition, showHour, dataSource, lineRef, data, view, onRelayout} = props;
-  const {year, month} = partition;
-  const {hour} = showHour;
+  const {
+    name,
+    partition,
+    showHour,
+    dataSource,
+    lineRef,
+    data,
+    view,
+    onRelayout,
+  } = props;
+  const { year, month } = partition;
+  const { hour } = showHour;
 
   const [mounted, setMounted] = useState(false);
 
@@ -66,71 +80,74 @@ export const MapComponent: React.FC<MapProps> = (props) => {
   const handleRelayout = (event: unknown) => {
     const updated = { ...view };
 
-    if (event && typeof event === 'object') {
+    if (event && typeof event === "object") {
       const typedEvent = event as Record<string, unknown>;
 
-      if (typedEvent['map.center']) {
-        const center = typedEvent['map.center'] as { lat: number, lon: number };
+      if (typedEvent["map.center"]) {
+        const center = typedEvent["map.center"] as { lat: number; lon: number };
         updated.lat = center.lat;
         updated.lon = center.lon;
       }
-      if (typedEvent['map.zoom']) {
-        updated.zoom = typedEvent['map.zoom'] as number;
+      if (typedEvent["map.zoom"]) {
+        updated.zoom = typedEvent["map.zoom"] as number;
       }
     }
 
     onRelayout(updated);
   };
 
-  return (mounted &&
+  return (
+    mounted && (
       <Plot
-          useResizeHandler={true}
-          className="figure"
-          data={[
-            {
-              type: 'scattermap',
-              lat: data.lat,
-              lon: data.lon,
-              mode: 'markers',
-              marker: {
-                color: data.rush_intensity,
-                size: 10,
-                colorscale: "Viridis",
-                cmax: 5,
-                cmin: 1
-              },
-              hovertemplate: data.name.map((_, i) => tooltipFrom(partition, hour, i, data))
-            }
-          ]}
-          layout={{
-            margin: {
-              l: 30,
-              r: 30,
-              t: 50,
-              b: 50
+        useResizeHandler={true}
+        className="figure"
+        data={[
+          {
+            type: "scattermap",
+            lat: data.lat,
+            lon: data.lon,
+            mode: "markers",
+            marker: {
+              color: data.rush_intensity,
+              size: 10,
+              colorscale: "Viridis",
+              cmax: 5,
+              cmin: 1,
             },
-            autosize: true,
-            height: 800,
-            title: {
-              text: `${name} for ${year}-${month.toString().padStart(2, '0')} between ${hour}:00 and ${hour + 1}:00${dataSource ? ` | Source: ${dataSource}` : ''}${lineRef ? ` | Line: ${lineRef}` : ''}`,
+            hovertemplate: data.name.map((_, i) =>
+              tooltipFrom(partition, hour, i, data),
+            ),
+          },
+        ]}
+        layout={{
+          margin: {
+            l: 30,
+            r: 30,
+            t: 50,
+            b: 50,
+          },
+          autosize: true,
+          height: 800,
+          title: {
+            text: `${name} for ${year}-${month.toString().padStart(2, "0")} between ${hour}:00 and ${hour + 1}:00${dataSource ? ` | Source: ${dataSource}` : ""}${lineRef ? ` | Line: ${lineRef}` : ""}`,
+          },
+          paper_bgcolor: "#f5f5f0",
+          hoverlabel: {
+            align: "left",
+          },
+          map: {
+            center: {
+              lat: view.lat,
+              lon: view.lon,
             },
-            paper_bgcolor: '#f5f5f0',
-            hoverlabel: {
-              align: "left"
-            },
-            map: {
-              center: {
-                lat: view.lat,
-                lon: view.lon,
-              },
-              zoom: view.zoom
-            },
-          }}
-          config={{
-            displayModeBar: false
-          }}
-          onRelayout={handleRelayout}
+            zoom: view.zoom,
+          },
+        }}
+        config={{
+          displayModeBar: false,
+        }}
+        onRelayout={handleRelayout}
       ></Plot>
+    )
   );
-
 };

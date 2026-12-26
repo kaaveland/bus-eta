@@ -1,20 +1,30 @@
-import {useEffect, useState} from "react";
-import {getRow, type Hour, type LegComparison, type Partition} from "../api.ts";
-import type {MapView} from "./MapComponent.tsx";
+import { useEffect, useState } from "react";
+import {
+  getRow,
+  type Hour,
+  type LegComparison,
+  type Partition,
+} from "../api.ts";
+import type { MapView } from "./MapComponent.tsx";
 import Plot from "react-plotly.js";
 
 export interface ComparisonMapProps {
-  name: string,
-  partition: Partition,
-  prevPartition: Partition,
-  showHour: Hour,
-  data: LegComparison,
-  view: MapView,
-  onRelayout: (view: MapView) => void
+  name: string;
+  partition: Partition;
+  prevPartition: Partition;
+  showHour: Hour;
+  data: LegComparison;
+  view: MapView;
+  onRelayout: (view: MapView) => void;
 }
 
-
-const tooltipFrom = (from: Partition, to: Partition, hour: number, i: number, stats: LegComparison) => {
+const tooltipFrom = (
+  from: Partition,
+  to: Partition,
+  hour: number,
+  i: number,
+  stats: LegComparison,
+) => {
   const {
     name,
     data_source,
@@ -33,10 +43,10 @@ const tooltipFrom = (from: Partition, to: Partition, hour: number, i: number, st
     prev_hourly_quartile,
     cur_hourly_quartile,
     prev_hourly_deviation,
-    cur_hourly_deviation
+    cur_hourly_deviation,
   } = getRow(i, stats);
 
-  return `${data_source} <b>${name}</b> between ${hour}:00-${hour+1}:00<br><br>
+  return `${data_source} <b>${name}</b> between ${hour}:00-${hour + 1}:00<br><br>
 Air distance ${air_distance_meters}m<br>
 Changes from ${from.year}/${from.month} to ${to.year}/${to.month}<br>
 Typical delay at ${to_stop} ${prev_hourly_delay}s → ${cur_hourly_delay}s<br>
@@ -46,13 +56,13 @@ Typical travel time ${prev_hourly_duration}s → ${cur_hourly_duration}s<br>
 75% percentile travel time ${prev_hourly_quartile}s → ${cur_hourly_quartile}s<br>
 Typical delay incurred here ${prev_hourly_deviation}s → ${cur_hourly_deviation}s<br>
 Counted traffic ${prev_hourly_count} → ${cur_hourly_count}
-<extra></extra>`
+<extra></extra>`;
 };
 
 export const ComparisonMap: React.FC<ComparisonMapProps> = (props) => {
   const [mounted, setMounted] = useState(false);
   const { data, view, onRelayout, showHour, partition, prevPartition } = props;
-  const {hour} = showHour;
+  const { hour } = showHour;
 
   useEffect(() => {
     // Deferred on purpose: Plot needs a laid-out container.
@@ -63,27 +73,29 @@ export const ComparisonMap: React.FC<ComparisonMapProps> = (props) => {
   const handleRelayout = (event: unknown) => {
     const updated = { ...view };
 
-    if (event && typeof event === 'object') {
+    if (event && typeof event === "object") {
       const typedEvent = event as Record<string, unknown>;
 
-      if (typedEvent['map.center']) {
-        const center = typedEvent['map.center'] as { lat: number, lon: number };
+      if (typedEvent["map.center"]) {
+        const center = typedEvent["map.center"] as { lat: number; lon: number };
         updated.lat = center.lat;
         updated.lon = center.lon;
       }
-      if (typedEvent['map.zoom']) {
-        updated.zoom = typedEvent['map.zoom'] as number;
+      if (typedEvent["map.zoom"]) {
+        updated.zoom = typedEvent["map.zoom"] as number;
       }
     }
 
     onRelayout(updated);
   };
 
-  return (mounted &&
+  return (
+    mounted && (
       <Plot
-          useResizeHandler={true}
-          className="figure"
-          data={[{
+        useResizeHandler={true}
+        className="figure"
+        data={[
+          {
             type: "scattermap",
             lat: data.lat,
             lon: data.lon,
@@ -93,38 +105,42 @@ export const ComparisonMap: React.FC<ComparisonMapProps> = (props) => {
               size: 10,
               colorscale: "Viridis",
               cmax: 50,
-              cmin: -50
+              cmin: -50,
             },
-            hovertemplate: data.name.map((_, i) => tooltipFrom(prevPartition, partition, hour, i, data))
-          }]}
-          layout={{
-            margin: {
-              l: 30,
-              r: 30,
-              t: 50,
-              b: 50
+            hovertemplate: data.name.map((_, i) =>
+              tooltipFrom(prevPartition, partition, hour, i, data),
+            ),
+          },
+        ]}
+        layout={{
+          margin: {
+            l: 30,
+            r: 30,
+            t: 50,
+            b: 50,
+          },
+          title: {
+            text: `Comparing ${prevPartition.year}/${prevPartition.month} and ${partition.year}/${partition.month} between  ${hour}:00-${hour + 1}:00`,
+          },
+          paper_bgcolor: "#f5f5f0",
+          hoverlabel: {
+            align: "left",
+          },
+          autosize: true,
+          height: 800,
+          map: {
+            center: {
+              lat: view.lat,
+              lon: view.lon,
             },
-            title: {
-              text: `Comparing ${prevPartition.year}/${prevPartition.month} and ${partition.year}/${partition.month} between  ${hour}:00-${hour + 1}:00`
-            },
-            paper_bgcolor: '#f5f5f0',
-            hoverlabel: {
-              align: "left"
-            },
-            autosize: true,
-            height: 800,
-            map: {
-              center: {
-                lat: view.lat,
-                lon: view.lon
-              },
-              zoom: view.zoom
-            }
-          }}
-          config={{
-            displayModeBar: false
-          }}
-          onRelayout={handleRelayout}
+            zoom: view.zoom,
+          },
+        }}
+        config={{
+          displayModeBar: false,
+        }}
+        onRelayout={handleRelayout}
       />
-  )
+    )
+  );
 };

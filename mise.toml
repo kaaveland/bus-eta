@@ -24,3 +24,24 @@ if [ "${usage_write:-false}" != "true" ]; then
 fi
 exec duckdb -cmd "${setup} attach 'ducklake:sqlite:data/catalog.sqlite' as lake (${options}); use lake;"
 '''
+
+[tasks."check:backend"]
+description = "Typecheck, lint and check formatting of the Python code"
+run = [
+  "uv run pyrefly check",
+  "uv run ruff check kollektivkart tests",
+  "uv run ruff format --check kollektivkart tests",
+]
+
+[tasks."check:frontend"]
+description = "Typecheck, lint and check formatting of the frontend"
+dir = "frontend"
+run = [
+  "npm run check",
+  "npm run lint",
+  "npm run format:check",
+]
+
+[tasks.check]
+description = "Run all typechecking, linting and formatting checks"
+depends = ["check:backend", "check:frontend"]

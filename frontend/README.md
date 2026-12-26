@@ -58,14 +58,14 @@ We also allow caching, since data only changes nightly.
 - Make the gnarly tooltip ✅
 - Make the tooltip less gnarly (it's complicated to make _and_ complicated to read) ✅
 - Deployment! Should use bunny.net and [thumper](https://kaveland.no/thumper/) for this. ✅
-  + We probably want a super aggressive cache-policy for the index.html document, but let the index.js (the app) live essentially forever. I wonder how we can do that? 🧐
-- Inject the URL for the API from the build so we can run both backend and frontend locally while developing 🧐  
+  - We probably want a super aggressive cache-policy for the index.html document, but let the index.js (the app) live essentially forever. I wonder how we can do that? 🧐
+- Inject the URL for the API from the build so we can run both backend and frontend locally while developing 🧐
 - Put the year/month in the URL so people can link! Maybe also the map center and zoom? ✅
 - Navigation! It would be good to let people click links to other views, and put the active view in the URL. ✅
 - View data for one data source ✅
 - View data for one data source, line ref pair
 - Styling! Clearly separate navigation and controls. Layout and padding. Air!💨 Make it 🎶responsive🎶
-  + It's sorta responsive now? At least it resizes ✅
+  - It's sorta responsive now? At least it resizes ✅
 - Some sort of combobox input with completion for lineRef and data source?
 
 ~~Once we have feature parity, we should replace the main deployment with this app; it feels much faster as a user.~~ 🥳
