@@ -1,8 +1,26 @@
 [tools]
 node = "24"
-duckdb = "1.5.6"
+duckdb = "2.0.1"
 uv = "latest"
 "github:kaaveland/thumper" = "latest"
 
 [env]
 _.python.venv = { path = ".venv" }
+
+[tasks.lake]
+description = "Open a DuckDB shell with the lake in data/ attached (read-only unless --write)"
+usage = 'flag "--write" help="Attach the lake read-write"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+setup=""
+# Extensions installed into the project (see .gitignore), e.g. on a sandboxed laptop
+if [ -d .duckdb/extensions ]; then
+  setup="set extension_directory = '$PWD/.duckdb/extensions';"
+fi
+options="data_path 'data/lake/', meta_journal_mode 'WAL'"
+if [ "${usage_write:-false}" != "true" ]; then
+  options="${options}, read_only"
+fi
+exec duckdb -cmd "${setup} attach 'ducklake:sqlite:data/catalog.sqlite' as lake (${options}); use lake;"
+'''

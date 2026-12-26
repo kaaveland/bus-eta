@@ -1,4 +1,5 @@
 import logging
+
 from kollektivkart import webapp
 
 if __name__ == "__main__":

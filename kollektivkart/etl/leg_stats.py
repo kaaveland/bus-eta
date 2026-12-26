@@ -1,78 +1,82 @@
-from datetime import date
-from os.path import join
+"""
+legs -> leg_stats (monthly), plus the small lookup tables the webapp uses.
+"""
+
 import logging
+from datetime import date
 
 from duckdb import DuckDBPyConnection
 
-from .partitioning import available_monthly_partitions
-
+from . import lake
 
 _datasources = """
-COPY (
-    SELECT dataSource, max_by(dataSourceName, operatingDate) as dataSourceName
-    FROM read_parquet($arrivals, hive_partitioning=true)
-    GROUP BY dataSource
-) TO '{dest}' (format parquet, overwrite);
+SELECT dataSource, max_by(dataSourceName, operatingDate) as dataSourceName
+FROM arrivals
+GROUP BY dataSource
 """
-
-
-def write_datasources(db: DuckDBPyConnection, root: str):
-    arrivals = join(root, "arrivals.parquet/*/*")
-    datasources = join(root, "datasources.parquet")
-    db.execute(
-        _datasources.format(dest=datasources), parameters=dict(arrivals=arrivals)
-    )
-
 
 _datasource_lines = """
-COPY (
-    SELECT DISTINCT dataSource, lineRef
-    FROM read_parquet($legs, hive_partitioning=true)
-) TO '{dest}' (format parquet, overwrite);
+SELECT DISTINCT dataSource, lineRef
+FROM legs
 """
-
-
-def write_datasource_lines(db: DuckDBPyConnection, root: str):
-    legs = join(root, "legs.parquet/*/*")
-    dest = join(root, "datasource_line.parquet")
-    db.execute(_datasource_lines.format(dest=dest), parameters=dict(legs=legs))
-
 
 _stop_line = """
-COPY (
-    SELECT DISTINCT lineRef, dataSource, from_stop, to_stop
-    FROM read_parquet($legs, hive_partitioning=true)
-) TO '{dest}' (format parquet, overwrite);
+SELECT DISTINCT lineRef, dataSource, from_stop, to_stop
+FROM legs
 """
 
 
-def write_stop_line(db: DuckDBPyConnection, root: str):
-    legs = join(root, "legs.parquet/*/*")
-    dest = join(root, "stop_line.parquet")
-    db.execute(_stop_line.format(dest=dest), parameters=dict(legs=legs))
+def write_lookups(db: DuckDBPyConnection):
+    db.execute(f"create or replace table datasources as {_datasources}")
+    db.execute(f"create or replace table datasource_line as {_datasource_lines}")
+    db.execute(f"create or replace table stop_line as {_stop_line}")
 
 
-def leg_stats_partitions(db: DuckDBPyConnection, root, invalidate) -> set[date]:
-    available = available_monthly_partitions(db, join(root, "legs.parquet"))
-    have = available_monthly_partitions(
-        db, join(root, "leg_stats.parquet"), use_trunc=False
-    )
-    recalculate = {max(available)}
-    need = recalculate | (available - have)
+def leg_stats_months(
+    db: DuckDBPyConnection, invalidate: bool, from_date: date
+) -> list[date]:
+    available = lake.months_in(db, "legs", "operatingDate")
+    if not available:
+        return []
     if invalidate:
-        return available
+        need = available
     else:
-        return need
+        have = lake.months_in(db, "leg_stats", "month")
+        # The latest month is still filling up, so always recalculate it.
+        need = {max(available)} | (available - have)
+    return sorted(m for m in need if m >= from_date)
 
+
+# Reads legs with a range on operatingDate rather than date_trunc(...) = $month,
+# so DuckLake can skip files outside the month. month_legs is used twice:
+# without NOT MATERIALIZED, DuckDB keeps the whole month of legs in memory,
+# which runs out of memory at 4GB.
+#
+# median and quantile_disc keep every value of a group in memory, so one month
+# in one query needs more than 4GB too. Each month is therefore computed in
+# buckets of from_stop; every group lands in exactly one bucket, so the result
+# is the same. 4 buckets peak at about 1.6GB.
+STATS_BUCKETS = 4
 
 _leg_stats = """
-with hourly as (
-  from read_parquet($legs, hive_partitioning=true)
-  select 
-    dataSource, 
-    from_stop, 
+with month_legs as not materialized (
+  from legs
+  select
+    dataSource, from_stop, to_stop, start_time,
+    actual_duration, delay, deviation, air_distance_meters,
+    from_lat, from_lon, to_lat, to_lon,
+    date_trunc('month', operatingDate) :: date as month
+  where
+    operatingDate >= $month and operatingDate < ($month + interval 1 month) :: date
+    and hash(from_stop) % $buckets = $bucket
+    and extract(weekday from start_time) != 0 and extract(weekday from start_time) != 6
+), hourly as (
+  from month_legs
+  select
+    dataSource,
+    from_stop,
     to_stop,
-    date_trunc('month', operatingDate) :: date as month,
+    month,
     extract(hour from start_time) as hour,
     quantile_disc(
       actual_duration, .75
@@ -82,17 +86,14 @@ with hourly as (
     median(deviation) :: int2 as hourly_deviation,
     mean(actual_duration) :: int2 as mean_hourly_duration,
     count(*) as hourly_count
-  where
-    extract(weekday from start_time) != 0 and extract(weekday from start_time) != 6
-    and month = $month
   group by month, hour, dataSource, from_stop, to_stop
 ), monthly as (
-  from read_parquet($legs, hive_partitioning=true)
-  select 
+  from month_legs
+  select
     dataSource,
-    from_stop, 
+    from_stop,
     to_stop,
-    date_trunc('month', operatingDate) :: date as month,
+    month,
     median(actual_duration) :: int2 as monthly_duration,
       quantile_disc(
       actual_duration, .75
@@ -106,34 +107,32 @@ with hourly as (
     any_value(from_lon) as from_lon,
     any_value(to_lat) as to_lat,
     any_value(to_lon) as to_lon,
-  where 
-    extract(weekday from start_time) != 0 and extract(weekday from start_time) != 6
-    and month = $month  
   group by month, dataSource, from_stop, to_stop
 )
 from hourly join monthly using(dataSource, from_stop, to_stop, month)
-where hourly_count > 20 and air_distance_meters > 50 and month = $month
+where hourly_count > 20 and air_distance_meters > 50
 """
 
 
-def write_leg_stats(
-    db: DuckDBPyConnection, root: str, invalidate: bool, from_date: date
-):
-    partitions = leg_stats_partitions(db, root, invalidate)
-    dest = join(root, "leg_stats.parquet")
-    legs = join(root, "legs.parquet/*/*")
-    for partition in sorted(p for p in partitions if p >= from_date):
-        logging.info("Write leg stats for partition %s", partition.isoformat())
-        query = f"COPY ({_leg_stats}) TO '{dest}' (format parquet, partition_by (month), overwrite_or_ignore);"
-        db.execute(query, parameters=dict(month=partition, legs=legs))
+def write_leg_stats(db: DuckDBPyConnection, invalidate: bool, from_date: date):
+    for month in leg_stats_months(db, invalidate, from_date):
+        logging.info("Write leg stats for %s", month.strftime("%Y-%m"))
+        db.begin()
+        try:
+            db.execute("delete from leg_stats where month = $month", dict(month=month))
+            for bucket in range(STATS_BUCKETS):
+                db.execute(
+                    f"insert into leg_stats by name ({_leg_stats})",
+                    dict(month=month, buckets=STATS_BUCKETS, bucket=bucket),
+                )
+            db.commit()
+        except Exception:
+            lake.rollback_quietly(db)
+            raise
 
 
-def run_job(db: DuckDBPyConnection, root: str, invalidate: bool, from_date: date):
-    logging.info("Write datasources")
-    write_datasources(db, root)
-    logging.info("Write stops for lines")
-    write_stop_line(db, root)
-    logging.info("Write datasource lines")
-    write_datasource_lines(db, root)
+def run_job(db: DuckDBPyConnection, invalidate: bool, from_date: date):
+    logging.info("Write datasources, datasource lines and stops for lines")
+    write_lookups(db)
     logging.info("Write leg stats")
-    write_leg_stats(db, root, invalidate, from_date.replace(day=1))
+    write_leg_stats(db, invalidate, from_date.replace(day=1))

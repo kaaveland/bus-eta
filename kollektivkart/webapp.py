@@ -1,13 +1,59 @@
 import os
 
-import flask
 import duckdb
+import flask
 from flask import g, jsonify
 
 from . import api
 
 root = os.environ.get("PARQUET_LOCATION", "data")
-db = duckdb.connect(os.path.join(root, "stats.db"), read_only=True)
+
+# The tables the queries use, as views over the lake. They stand in for the
+# tables that mkdb copies into stats.db.
+_lake_views = """
+create view leg_stats as from lake.leg_stats;
+create view partitions as select distinct month from lake.leg_stats;
+create view datasources as
+  from lake.datasources
+  semi join (select distinct dataSource from lake.leg_stats) used using (dataSource)
+  select dataSource, dataSourceName;
+create view datasource_line as from lake.datasource_line;
+create view stop_line as from lake.stop_line;
+create view arrivals_stats as
+  select
+    min(operatingDate) as min_date,
+    max(operatingDate) as max_date,
+    count(*) as total_arrivals
+  from lake.arrivals;
+"""
+
+
+def _connect_lake(catalog: str, data_path: str) -> duckdb.DuckDBPyConnection:
+    """
+    Attach the lake read-only. Every query reads the latest snapshot, so what
+    the ETL commits is served without a restart.
+    """
+    config: dict[str, str | bool | int | float | list[str]] = {}
+    if os.environ.get("DUCKDB_EXTENSION_DIRECTORY"):
+        config["extension_directory"] = os.environ["DUCKDB_EXTENSION_DIRECTORY"]
+    lake_db = duckdb.connect(":memory:", config=config)
+    for extension in ["ducklake", "sqlite"]:
+        lake_db.execute(f"install {extension}; load {extension};")
+    lake_db.execute(
+        f"attach 'ducklake:sqlite:{catalog}' as lake "
+        f"(data_path '{data_path}', read_only, meta_journal_mode 'WAL')"
+    )
+    lake_db.execute(_lake_views)
+    return lake_db
+
+
+if os.environ.get("STATS_SOURCE", "stats.db") == "lake":
+    db = _connect_lake(
+        os.environ.get("LAKE_CATALOG", os.path.join(root, "catalog.sqlite")),
+        os.environ.get("LAKE_DATA_PATH", os.path.join(root, "lake", "")),
+    )
+else:
+    db = duckdb.connect(os.path.join(root, "stats.db"), read_only=True)
 db.execute("set threads = 2;")
 db.execute("set memory_limit = '512MB';")
 server = flask.Flask(__name__)

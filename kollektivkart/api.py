@@ -1,11 +1,11 @@
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import orjson
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
-from flask import g, Response, request, jsonify
+from flask import Response, g, jsonify, request
 from flask.blueprints import Blueprint
+from pandas.api.types import is_numeric_dtype
 
 from . import queries
 
@@ -18,7 +18,7 @@ def set_headers(response: Response) -> Response:
     response.headers.add("Access-Control-Allow-Methods", "GET,OPTIONS")
     response.headers["Cache-Control"] = "public, max-age=5400"
     response.headers["Expires"] = (
-        datetime.now(timezone.utc) + timedelta(seconds=5400)
+        datetime.now(UTC) + timedelta(seconds=5400)
     ).strftime("%a, %d %b %Y %H:%M:%S GMT")
     response.headers.add("Vary", "line_ref")
     response.headers.add("Vary", "data_source")
@@ -126,7 +126,7 @@ def stats() -> Response:
 
 @app.route("/ready")
 def readycheck():
-    latest_data = date.fromisoformat(get_stats()["date_range"]["end"])
+    _, latest_data = queries.min_max_date(g.db)
     stale = latest_data < date.today() - timedelta(days=3)
     response = dict(status="up", data_date=latest_data.isoformat(), stale=stale)
     return Response(

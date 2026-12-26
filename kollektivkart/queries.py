@@ -1,5 +1,7 @@
-import pandas as pd
 from datetime import date
+
+import duckdb
+import pandas as pd
 from duckdb import DuckDBPyConnection
 
 
@@ -149,7 +151,7 @@ def total_arrivals(db: DuckDBPyConnection) -> int | None:
         """
         ).fetchall()
         return r[0][0]
-    except Exception:
+    except duckdb.Error:
         return None
 
 

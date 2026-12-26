@@ -26,6 +26,9 @@ dev = [
     "toml>=0.10.2",
     "basedpyright>=1.40.2",
     "pytest>=9.2.0",
+    "pyrefly>=1.5.3",
+    "types-psutil>=7.2.2.20261217",
+    "ruff>=0.17.8",
 ]
 scripts = [
     "google-cloud-bigquery-storage>=2.43.0",
@@ -40,3 +43,15 @@ exclude-newer = "7 days"
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+# dict(...) calls and the root logger are used deliberately throughout
+ignore = ["C408", "LOG015"]
+
+[tool.pyrefly]
+project-includes = ["kollektivkart", "tests"]
+python-interpreter-path = ".venv/bin/python"
+
+[tool.pyrefly.errors]
+# int() around values interpolated into SQL is deliberate, keep it
+unnecessary-type-conversion = false

@@ -9,3 +9,6 @@
 *.parquet
 .idea
 .ipynb_checkpoints
+.duckdb/
+data/catalog.sqlite*
+data/

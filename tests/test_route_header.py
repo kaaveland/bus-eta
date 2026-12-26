@@ -31,7 +31,10 @@ def test_path_parameters_give_pattern_not_concrete_path(client, monkeypatch):
     )
     response = client.get("/api/hot-spots/2026/10/12")
     assert response.status_code == 200
-    assert response.headers["X-Route"] == "/api/hot-spots/<int:year>/<int:month>/<int:hour>"
+    assert (
+        response.headers["X-Route"]
+        == "/api/hot-spots/<int:year>/<int:month>/<int:hour>"
+    )
 
 
 def test_blueprint_route_includes_prefix(client, monkeypatch):
@@ -55,12 +58,10 @@ def test_unknown_path_has_no_route_header(client):
 
 
 def test_error_status_from_handler_sets_header(client, monkeypatch):
-    from kollektivkart import api
+    from kollektivkart import queries
 
-    stale = (date.today() - timedelta(days=30)).isoformat()
-    monkeypatch.setattr(
-        api, "get_stats", lambda: {"date_range": {"end": stale}}
-    )
+    stale = date.today() - timedelta(days=30)
+    monkeypatch.setattr(queries, "min_max_date", lambda db: (stale, stale))
     response = client.get("/api/ready")
     assert response.status_code == 500
     assert response.headers["X-Route"] == "/api/ready"

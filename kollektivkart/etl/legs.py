@@ -1,95 +1,70 @@
-import logging
-from datetime import date
-from os.path import join
-from duckdb import DuckDBPyConnection
+"""
+arrivals -> valid_journeys -> clean_arrivals (view) -> route_name, legs
 
-from .partitioning import available_daily_partitions
-
-
-def create_stopdata(db: DuckDBPyConnection, root: str):
-    stops = join(root, "stops.parquet")
-    quays = join(root, "quays.parquet")
-
-    db.execute(
-        """
-    create or replace temporary table stopdata as
-    from read_parquet($stops) stops join read_parquet($quays) quays
-    on stops.id = quays.stopPlaceRef
-    select 
-      quays.id as quay_id,
-      stops.id as stop_id,
-      coalesce(stops.location_latitude, quays.location_latitude) as lat,
-      coalesce(stops.location_longitude, quays.location_longitude) as lon,
-      coalesce(stops.name, quays.name) as name
-    """,
-        parameters=dict(stops=stops, quays=quays),
-    )
-
-
-_clean_arrivals = """
-create or replace temporary table clean_arrivals as 
-with arrivals as (
-  from read_parquet($arrivals, hive_partitioning=true) where operatingDate = $partition
-)
-from 
-  ((from arrivals join stopdata on stopPointRef = stopdata.quay_id select *)
-  union all (from arrivals join stopdata on stopPointRef = stopdata.stop_id select *)) arrivals
-select
-  lineRef,
-  directionRef,
-  operatingDate,
-  serviceJourneyId,
-  operatorRef,
-  extraJourney,
-  name as stop,
-  lat as lat,
-  lon as lon,
-  sequenceNr,
-  originName,
-  destinationName,
-  aimedArrivalTime,
-  arrivalTime,
-  aimedDepartureTime,
-  departureTime,
-  dataSource,
-  dataSourceName,
-window journey as (
-  partition by (serviceJourneyId, operatingDate) order by sequenceNr
-), stops as (
-  partition by (serviceJourneyId, operatingDate, stop_id, quay_id) order by sequenceNr
-)
-qualify 
-  row_number() over stops = 1 AND NOT (
-    bool_or(extraCall) over journey
-    or bool_or(estimated) over journey
-    or bool_or(journeyCancellation) over journey
-    or bool_or(stopCancellation) over journey
-    or abs(coalesce(extract(epoch from arrivalTime - coalesce(
-            lag(arrivalTime) over journey,
-            lag(departureTime) over journey
-          )), 0) - coalesce(extract(epoch from aimedArrivalTime - coalesce(
-            lag(aimedArrivalTime) over journey,
-            lag(aimedDepartureTime) over journey
-          )), 0)) > 7200
-  ) AND (
-    (extract (epoch from coalesce(
-        arrivalTime - aimedArrivalTime,
-        departureTime - aimedDepartureTime))) is null
-    or abs((extract (epoch from coalesce(
-        arrivalTime - aimedArrivalTime,
-        departureTime - aimedDepartureTime)))) < 7200
-  )
+Each step works one operatingDate at a time, and only on days that its
+source has and its destination lacks (or every day from `from_date` when
+invalidating).
 """
 
+import logging
+from datetime import date
 
-def create_clean_arrivals(db: DuckDBPyConnection, root: str, partition: date):
-    arrivals = join(root, "arrivals.parquet/*/*")
-    db.execute(_clean_arrivals, parameters=dict(arrivals=arrivals, partition=partition))
+from duckdb import DuckDBPyConnection
 
+from . import lake
 
-_discover_route_name = """
+# A journey is valid when none of its calls are extra, estimated or cancelled,
+# and the time between two calls never differs from the plan by 2 hours or more.
+# This drops the whole journey. The Parquet-based ETL used a running bool_or
+# over an ordered window, which kept the calls before the first bad one.
+_valid_journeys = """
+with calls as (
+  from arrivals
+  select
+    operatingDate,
+    serviceJourneyId,
+    dataSource,
+    lineRef,
+    directionRef,
+    extraCall,
+    estimated,
+    journeyCancellation,
+    stopCancellation,
+    coalesce(extract(epoch from arrivalTime - coalesce(
+      lag(arrivalTime) over journey,
+      lag(departureTime) over journey
+    )), 0) as actual_gap,
+    coalesce(extract(epoch from aimedArrivalTime - coalesce(
+      lag(aimedArrivalTime) over journey,
+      lag(aimedDepartureTime) over journey
+    )), 0) as planned_gap
+  where operatingDate between $first and $last
+  window journey as (
+    partition by serviceJourneyId, operatingDate
+    order by sequenceNr, recordedAtTime desc, aimedArrivalTime desc
+  )
+)
+from calls
+select
+  operatingDate,
+  serviceJourneyId,
+  any_value(dataSource) as dataSource,
+  any_value(lineRef) as lineRef,
+  any_value(directionRef) as directionRef,
+  count(*) as calls
+group by operatingDate, serviceJourneyId
+having not (
+  bool_or(extraCall)
+  or bool_or(estimated)
+  or bool_or(journeyCancellation)
+  or bool_or(stopCancellation)
+  or bool_or(abs(actual_gap - planned_gap) > 7200)
+)
+"""
+
+_route_name = """
 with journeys as (
-  from clean_arrivals
+  from batch_arrivals
   select
     operatingDate,
     dataSource,
@@ -111,111 +86,126 @@ with journeys as (
     count(*) as count
   group by all
 )
+-- The most common origin and destination pair, with ties broken by name so
+-- that the result (and the canonical direction derived from it) is stable.
 from counts
 select
   operatingDate,
   dataSource,
   lineRef,
   directionRef,
-  max_by(destination, count) as destination,
-  max_by(origin, count) as origin
-group by all
+  destination,
+  origin
+qualify row_number() over (
+  partition by operatingDate, dataSource, lineRef, directionRef
+  order by count desc, destination, origin
+) = 1
 """
 
-
-def create_route_name(db: DuckDBPyConnection, root: str):
-    route_name = join(root, "route_name.parquet")
-    q = f"copy ({_discover_route_name}) to '{route_name}' (format parquet, partition_by (operatingDate), overwrite_or_ignore);"
-    db.execute(q)
-
-
-_create_legs = """
+_legs = """
 with canonical as (
-    from read_parquet($route_name, hive_partitioning=true)
+    -- Only the lines in this batch; the window is per line, so this is safe
+    from route_name
+    semi join (
+      select distinct dataSource, lineRef from batch_arrivals
+    ) batch_lines using (dataSource, lineRef)
     select
       operatingDate, lineRef, dataSource, directionRef,
-      min_by(directionRef, operatingDate) over (
-        partition by (dataSource, lineRef, origin, destination)
+      -- The directionRef seen first, ties broken by name
+      min_by(directionRef, {'day': operatingDate, 'ref': directionRef}) over (
+        partition by dataSource, lineRef, origin, destination
       ) as direction
+), calls as (
+  -- Each call, with the call before it on the same journey
+  from batch_arrivals join canonical using(operatingDate, lineRef, dataSource, directionRef)
+  select
+    operatingDate,
+    lineRef,
+    dataSource,
+    directionRef,
+    canonical.direction as direction,
+    serviceJourneyId,
+    lag(sequenceNr) over w as sequenceNr,
+    coalesce(lag(arrivalTime) over w, lag(departureTime) over w) as start_time,
+    coalesce(lag(aimedArrivalTime) over w, lag(aimedDepartureTime) over w) as planned_start_time,
+    arrivalTime,
+    aimedArrivalTime,
+    departureTime,
+    aimedDepartureTime,
+    stop as to_stop,
+    lag(stop) over w as from_stop,
+    lat as to_lat,
+    lon as to_lon,
+    lag(lat) over w as from_lat,
+    lag(lon) over w as from_lon
+  window w as (
+    partition by operatingDate, serviceJourneyId order by sequenceNr asc
+  )
+), timed as (
+  from calls
+  select
+    * exclude (planned_start_time, arrivalTime, aimedArrivalTime, departureTime, aimedDepartureTime),
+    (extract(epoch from arrivalTime - start_time)) :: int4 as actual_duration,
+    (extract(epoch from aimedArrivalTime - planned_start_time)) :: int4 as planned_duration,
+    (extract(epoch from coalesce(
+      arrivalTime - aimedArrivalTime,
+      departureTime - aimedDepartureTime))) :: int4 as delay
+  where from_stop is not null and start_time is not null
+), plausible as (
+  from timed
+  select *, actual_duration - planned_duration as deviation
+  where
+    abs(delay) < 7200
+    and planned_duration between 0 and 7200
+    and abs(actual_duration - planned_duration) < 7200
+    and actual_duration > 1
+), placed as (
+  -- The distance is only calculated for legs that passed the checks above
+  from plausible
+  select *, st_distance_spheroid(st_point(from_lon, from_lat), st_point(to_lon, to_lat)) :: int as air_distance_meters
 )
-from clean_arrivals join canonical using(operatingDate, lineRef, dataSource, directionRef)
-select
-  operatingDate,
-  lineRef,
-  dataSource,
-  directionRef,
-  canonical.direction as direction,  
-  serviceJourneyId,
-  lag(sequenceNr) over w as sequenceNr,
-
-  coalesce(
-    lag(arrivalTime) over w,
-    lag(departureTime) over w
-  ) as start_time,
-  
-  (extract(epoch from arrivalTime - coalesce(
-    lag(arrivalTime) over w,
-    lag(departureTime) over w
-  ))) :: int4 as actual_duration,
-
-  (extract(epoch from aimedArrivalTime - coalesce(
-    lag(aimedArrivalTime) over w,
-    lag(aimedDepartureTime) over w
-  ))) :: int4 as planned_duration,
-
-  (extract (epoch from coalesce(
-          arrivalTime - aimedArrivalTime,
-          departureTime - aimedDepartureTime))
-  ) :: int4 as delay,
-
-  actual_duration - planned_duration as deviation,
-
-  stop as to_stop,
-  lag(stop) over w as from_stop,
-  lat as to_lat,
-  lon as to_lon,
-  lag(lat) over w as from_lat,
-  lag(lon) over w as from_lon,
-  st_distance_spheroid(st_point(from_lon, from_lat), st_point(to_lon, to_lat)) :: int as air_distance_meters
-window w as (
-  partition by (operatingDate, serviceJourneyId) order by sequenceNr asc
-)
-qualify
-  abs(delay) < 7200
-  and from_stop is not null 
-  and start_time is not null 
-  and planned_duration is not null 
-  and planned_duration between 0 and 7200
-  and abs(deviation) < 7200
-  and air_distance_meters > 0
-  and actual_duration > 1
+from placed
+where
+  air_distance_meters > 0
   and (air_distance_meters / 1000) / (actual_duration / 3600) < 250
 order by operatingDate, from_stop, lineRef
 """
 
 
-def create_legs(db: DuckDBPyConnection, root: str):
-    legs = join(root, "legs.parquet")
-    route_name = join(root, "route_name.parquet/*/*")
-    db.execute(
-        f"COPY ({_create_legs}) to '{legs}' (format parquet, partition_by (operatingDate), overwrite_or_ignore);",
-        parameters=dict(route_name=route_name),
-    )
+def _need(
+    db: DuckDBPyConnection, source: str, dest: str, invalidate: bool, from_date: date
+) -> list[date]:
+    have = set() if invalidate else lake.days_in(db, dest)
+    return sorted(d for d in lake.days_in(db, source) - have if d >= from_date)
 
 
-def run_job(db: DuckDBPyConnection, root: str, invalidate: bool, from_date: date):
-    logging.info("Calculate legs")
-    source_partitions = available_daily_partitions(db, join(root, "arrivals.parquet"))
-    destination_partitions = (
-        available_daily_partitions(db, join(root, "legs.parquet"))
-        if not invalidate
-        else set()
-    )
-    need = source_partitions - destination_partitions
-    create_stopdata(db, root)
-    logging.info("Need to calculate %s partitions", len(need))
-    for partition in sorted(p for p in need if p >= from_date):
-        logging.info("Calculate legs for partition %s", partition.isoformat())
-        create_clean_arrivals(db, root, partition)
-        create_route_name(db, root)
-        create_legs(db, root)
+def run_job(
+    db: DuckDBPyConnection, invalidate: bool, from_date: date, batch_days: int = 1
+):
+    """
+    Work through the needed days in batches of up to `batch_days` consecutive
+    days. A week per batch is about 12% faster than a day, but needs about 70%
+    more memory (6.4GB against 3.8GB at 4 threads and a 4GB DuckDB limit). Batching does not change the result: the canonical direction of a
+    route comes from its earliest day, which later days in a batch cannot change.
+    """
+    need = _need(db, "arrivals", "valid_journeys", invalidate, from_date)
+    logging.info("Need to find valid journeys for %s days", len(need))
+    for first, last in lake.day_batches(need, batch_days):
+        logging.info(
+            "Find valid journeys for %s to %s", first.isoformat(), last.isoformat()
+        )
+        lake.replace_days(db, "valid_journeys", first, last, _valid_journeys)
+
+    need = _need(db, "valid_journeys", "legs", invalidate, from_date)
+    logging.info("Need to calculate legs for %s days", len(need))
+    for first, last in lake.day_batches(need, batch_days):
+        logging.info("Calculate legs for %s to %s", first.isoformat(), last.isoformat())
+        # route_name and legs both read the batch of clean arrivals
+        db.execute(
+            "create or replace temp table batch_arrivals as "
+            "from clean_arrivals where operatingDate between $first and $last",
+            dict(first=first, last=last),
+        )
+        lake.replace_days(db, "route_name", first, last, _route_name)
+        lake.replace_days(db, "legs", first, last, _legs)
+    db.execute("drop table if exists batch_arrivals")

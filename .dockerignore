@@ -6,3 +6,5 @@
 arrivals.parquet
 .venv
 .idea
+data
+.duckdb
