@@ -11,9 +11,11 @@ import {
   defaultMapView,
   relayoutMapHook,
   type TimeSlot,
+  useCanonicalPath,
+  useNavigateKeepingView,
   useTimeSlot,
 } from "./UrlParams.ts";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { MapComponent, type MapView } from "./components/MapComponent.tsx";
 import NavBar from "./components/NavBar.tsx";
@@ -39,7 +41,7 @@ export default function LegStats({ partitions, dataSources }: LegStatsProps) {
   const dsLabel = dataSources[ds] ?? ds;
   const [lineRefs, setLineRefs] = useState<LineRef[] | null>(null);
 
-  const navigate = useNavigate();
+  const navigate = useNavigateKeepingView();
   const [searchParams, setSearchParams] = useSearchParams();
   const [mapView, setMapView] = useState<MapView>(defaultMapView(searchParams));
   const rememberRelayout = relayoutMapHook(
@@ -50,18 +52,9 @@ export default function LegStats({ partitions, dataSources }: LegStatsProps) {
 
   const [mapData, setMapData] = useState<LegStats | null>(null);
 
-  useEffect(() => {
-    void navigate(
-      `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/legs/${ds}${lineRefSeg}`,
-    );
-  }, [
-    slot.partition.year,
-    slot.partition.month,
-    slot.hour,
-    ds,
-    navigate,
-    lineRefSeg,
-  ]);
+  useCanonicalPath(
+    `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/legs/${ds}${lineRefSeg}`,
+  );
 
   useEffect(() => {
     linesFor(ds).then(setLineRefs).catch(console.error);
@@ -80,26 +73,26 @@ export default function LegStats({ partitions, dataSources }: LegStatsProps) {
   }, [slot.partition.year, slot.partition.month, slot.hour, ds, lineRef]);
 
   const setPartition = (partition: Partition) => {
-    void navigate(
+    navigate(
       `/${partition.year}/${partition.month}/${slot.hour}/legs/${ds}${lineRefSeg}`,
     );
   };
 
   const setHour = (hour: Hour) => {
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${hour.hour}/legs/${ds}${lineRefSeg}`,
     );
   };
 
   const setDataSource = (ds: Datasource) => {
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/legs/${ds.id}`,
     );
   };
 
   const setLineRef = (lineRef: string | null) => {
     const lineRefSeg = lineRef ? `/${lineRef}` : "";
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/legs/${ds}${lineRefSeg}`,
     );
   };

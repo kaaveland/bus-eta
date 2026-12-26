@@ -9,9 +9,11 @@ import {
   defaultMapView,
   relayoutMapHook,
   type TimeSlot,
+  useCanonicalPath,
+  useNavigateKeepingView,
   useTimeSlot,
 } from "./UrlParams.ts";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import NavBar from "./components/NavBar.tsx";
 import {
@@ -38,36 +40,26 @@ export default function Comparison({
     partitions.find(
       (p) => p.year === Number(prevYear) && p.month === Number(prevMonth),
     ) ?? partitions[partitions.length - 2];
-  const navigate = useNavigate();
+  const navigate = useNavigateKeepingView();
   const { dataSource } = useParams();
   const dataSourceSeg = dataSource ? `/${dataSource}` : "";
 
-  useEffect(() => {
-    void navigate(
-      `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/comparison/${prevPartition.year}/${prevPartition.month}${dataSourceSeg}`,
-    );
-  }, [
-    slot.partition.year,
-    slot.partition.month,
-    slot.hour,
-    navigate,
-    prevPartition.year,
-    prevPartition.month,
-    dataSourceSeg,
-  ]);
+  useCanonicalPath(
+    `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/comparison/${prevPartition.year}/${prevPartition.month}${dataSourceSeg}`,
+  );
 
   const setPartition = (partition: Partition) => {
-    void navigate(
+    navigate(
       `/${partition.year}/${partition.month}/${slot.hour}/comparison/${prevPartition.year}/${prevPartition.month}${dataSourceSeg}`,
     );
   };
   const setPrevPartition = (partition: Partition) => {
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/comparison/${partition.year}/${partition.month}${dataSourceSeg}`,
     );
   };
   const setHour = (hour: Hour) => {
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${hour.hour}/comparison/${prevPartition.year}/${prevPartition.month}${dataSourceSeg}`,
     );
   };
@@ -95,7 +87,7 @@ export default function Comparison({
 
   const setDataSource = (ds: string | null) => {
     const seg = ds ? `/${ds}` : "";
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/comparison/${prevPartition.year}/${prevPartition.month}${seg}`,
     );
   };
@@ -113,6 +105,7 @@ export default function Comparison({
           />
           <HourSelector selected={{ hour: slot.hour }} handleSelect={setHour} />
           <PartitionSelector
+            label="Compared with"
             partitions={partitions}
             selected={prevPartition}
             handleSelect={setPrevPartition}

@@ -1,5 +1,6 @@
 import React from "react";
 import type { DataSources, Hour, LineRef, Partition } from "../api.ts";
+import { hourRange, monthLabel } from "../format.ts";
 
 export interface Datasource {
   label: string;
@@ -14,6 +15,7 @@ export const labelDatasources = (dataSources: DataSources): Datasource[] => {
 };
 
 export interface PartitionSelectorProps {
+  label?: string;
   partitions: Partition[];
   selected: Partition;
   handleSelect: (partition: Partition) => void;
@@ -25,6 +27,7 @@ export interface HourSelectorProps {
 }
 
 export const PartitionSelector: React.FC<PartitionSelectorProps> = ({
+  label = "Month",
   partitions,
   selected,
   handleSelect,
@@ -34,13 +37,15 @@ export const PartitionSelector: React.FC<PartitionSelectorProps> = ({
   );
   return (
     <label>
-      Month
+      {label}
       <select
         value={selectedIndex}
         onChange={(e) => handleSelect(partitions[parseInt(e.target.value)])}
       >
         {partitions.map((p, i) => (
-          <option key={i} value={i}>{`${p.year}-${p.month}`}</option>
+          <option key={i} value={i}>
+            {monthLabel(p)}
+          </option>
         ))}
       </select>
     </label>
@@ -60,7 +65,7 @@ export const HourSelector: React.FC<HourSelectorProps> = ({
       >
         {Array.from({ length: 24 }, (_, i) => (
           <option key={i} value={i}>
-            {`${i}:00-${(i + 1) % 24}:00`}
+            {hourRange(i)}
           </option>
         ))}
       </select>

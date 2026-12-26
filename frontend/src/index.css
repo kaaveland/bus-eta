@@ -12,6 +12,11 @@ nav {
   border-radius: 4px;
 }
 
+.navigation.active {
+  color: #191919;
+  font-weight: 700;
+}
+
 h2 {
   text-align: center;
   margin: 2rem 0;
@@ -70,10 +75,9 @@ h2 {
   border-color: #999;
 }
 
-.controls select:focus {
-  outline: none;
-  border-color: #007acc;
-  box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.1);
+.controls select:focus-visible {
+  outline: 2px solid #007acc;
+  outline-offset: 1px;
 }
 
 .figure {

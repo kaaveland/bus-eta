@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { type TimeSlot } from "../UrlParams";
 
 interface NavBarProps {
@@ -10,18 +10,18 @@ export default function NavBar({ slot }: NavBarProps) {
 
   return (
     <nav>
-      <Link className="navigation" to={`${basePath}/comparison`}>
+      <NavLink className="navigation" to={`${basePath}/comparison`}>
         Comparison
-      </Link>
-      <Link className="navigation" to={`${basePath}/hot-spots`}>
+      </NavLink>
+      <NavLink className="navigation" to={`${basePath}/hot-spots`}>
         Hot Spots
-      </Link>
-      <Link className="navigation" to={`${basePath}/legs`}>
+      </NavLink>
+      <NavLink className="navigation" to={`${basePath}/legs`}>
         Leg Stats
-      </Link>
-      <Link className="navigation" to={`${basePath}/about`}>
+      </NavLink>
+      <NavLink className="navigation" to={`${basePath}/about`}>
         About
-      </Link>
+      </NavLink>
     </nav>
   );
 }

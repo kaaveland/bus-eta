@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import Plot from "react-plotly.js";
 import { getRow, type Hour, type LegStats, type Partition } from "../api.ts";
+import { hourRange, monthLabel } from "../format.ts";
 
 export interface MapView {
   lat: number;
@@ -45,7 +46,7 @@ const tooltipFrom = (
 
   return `${data_source} <b>${name}</b><br>
 Air distance ${air_distance_meters}m<br>
-Stats for ${partition.year}/${partition.month} between ${hour}:00-${hour + 1}:00<br><br>
+Stats for ${monthLabel(partition)}, ${hourRange(hour)}<br><br>
 Rush intensity ${rush_intensity}<br>
 Takes around ${hourly_duration}s-${hourly_quartile}s now vs ${monthly_duration}s normally<br>
 Average ${mean_hourly_duration}s travel time now vs ${mean_monthly_duration}s rest of day<br>
@@ -66,7 +67,6 @@ export const MapComponent: React.FC<MapProps> = (props) => {
     view,
     onRelayout,
   } = props;
-  const { year, month } = partition;
   const { hour } = showHour;
 
   const [mounted, setMounted] = useState(false);
@@ -129,7 +129,7 @@ export const MapComponent: React.FC<MapProps> = (props) => {
           autosize: true,
           height: 800,
           title: {
-            text: `${name} for ${year}-${month.toString().padStart(2, "0")} between ${hour}:00 and ${hour + 1}:00${dataSource ? ` | Source: ${dataSource}` : ""}${lineRef ? ` | Line: ${lineRef}` : ""}`,
+            text: `${name} for ${monthLabel(partition)}, ${hourRange(hour)}${dataSource ? ` | Source: ${dataSource}` : ""}${lineRef ? ` | Line: ${lineRef}` : ""}`,
           },
           paper_bgcolor: "#f5f5f0",
           hoverlabel: {

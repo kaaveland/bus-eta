@@ -1,5 +1,6 @@
 import type { Partition } from "./api.ts";
-import { useParams } from "react-router-dom";
+import { useEffect } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { MapView } from "./components/MapComponent.tsx";
 
 export interface TimeSlot {
@@ -25,7 +26,10 @@ export const defaultMapView = (searchParams: URLSearchParams): MapView => {
 };
 
 export const relayoutMapHook = (
-  setSearchParams: (params: URLSearchParams) => void,
+  setSearchParams: (
+    params: URLSearchParams,
+    options: { replace: boolean },
+  ) => void,
   setMapView: (newView: MapView) => void,
   searchParams: URLSearchParams,
 ) => {
@@ -34,7 +38,8 @@ export const relayoutMapHook = (
     newParams.set("lat", newView.lat.toString());
     newParams.set("lon", newView.lon.toString());
     newParams.set("zoom", newView.zoom.toString());
-    setSearchParams(newParams);
+    // Moving the map shouldn't fill the back button's history
+    setSearchParams(newParams, { replace: true });
     return setMapView(newView);
   };
 };
@@ -49,11 +54,33 @@ export const useTimeSlot = (partitions: Partition[]): TimeSlot => {
   );
   const partition: Partition = found ?? defaultPartition;
   const parsed = parseInt(hour ?? "15");
-  const selectedHour: number =
-    isNaN(parsed) || !parsed ? 15 : Math.min(23, Math.max(0, parsed));
+  const selectedHour: number = isNaN(parsed)
+    ? 15
+    : Math.min(23, Math.max(0, parsed));
 
   return {
     partition,
     hour: selectedHour,
   };
+};
+
+/**
+ * Show `path` in the address bar, replacing what's there and keeping the
+ * query string, so the back button and shared links keep working.
+ */
+export const useCanonicalPath = (path: string) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (decodeURI(location.pathname) !== path) {
+      void navigate(path + location.search, { replace: true });
+    }
+  }, [path, location.pathname, location.search, navigate]);
+};
+
+/** Navigate to `path`, keeping the query string (the map view). */
+export const useNavigateKeepingView = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (path: string) => void navigate(path + location.search);
 };

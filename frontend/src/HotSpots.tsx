@@ -1,10 +1,12 @@
 import { hotspots, type Hour, type LegStats, type Partition } from "./api.ts";
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   defaultMapView,
   relayoutMapHook,
   type TimeSlot,
+  useCanonicalPath,
+  useNavigateKeepingView,
   useTimeSlot,
 } from "./UrlParams";
 import { MapComponent, type MapView } from "./components/MapComponent.tsx";
@@ -17,13 +19,10 @@ export interface HotSpotsProps {
 
 export default function HotSpots({ partitions }: HotSpotsProps) {
   const slot: TimeSlot = useTimeSlot(partitions);
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    void navigate(
-      `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/hot-spots`,
-    );
-  }, [slot.partition.month, slot.partition.year, slot.hour, navigate]);
+  const navigate = useNavigateKeepingView();
+  useCanonicalPath(
+    `/${slot.partition.year}/${slot.partition.month}/${slot.hour}/hot-spots`,
+  );
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [mapView, setMapView] = useState<MapView>(defaultMapView(searchParams));
@@ -42,12 +41,10 @@ export default function HotSpots({ partitions }: HotSpotsProps) {
   }, [slot.partition.year, slot.partition.month, slot.hour]);
 
   const setPartition = (partition: Partition) => {
-    void navigate(
-      `/${partition.year}/${partition.month}/${slot.hour}/hot-spots`,
-    );
+    navigate(`/${partition.year}/${partition.month}/${slot.hour}/hot-spots`);
   };
   const setHour = (hour: Hour) => {
-    void navigate(
+    navigate(
       `/${slot.partition.year}/${slot.partition.month}/${hour.hour}/hot-spots`,
     );
   };

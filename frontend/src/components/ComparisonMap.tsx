@@ -7,6 +7,7 @@ import {
 } from "../api.ts";
 import type { MapView } from "./MapComponent.tsx";
 import Plot from "react-plotly.js";
+import { hourRange, monthLabel } from "../format.ts";
 
 export interface ComparisonMapProps {
   name: string;
@@ -46,9 +47,9 @@ const tooltipFrom = (
     cur_hourly_deviation,
   } = getRow(i, stats);
 
-  return `${data_source} <b>${name}</b> between ${hour}:00-${hour + 1}:00<br><br>
+  return `${data_source} <b>${name}</b>, ${hourRange(hour)}<br><br>
 Air distance ${air_distance_meters}m<br>
-Changes from ${from.year}/${from.month} to ${to.year}/${to.month}<br>
+Changes from ${monthLabel(from)} to ${monthLabel(to)}<br>
 Typical delay at ${to_stop} ${prev_hourly_delay}s → ${cur_hourly_delay}s<br>
 Average travel time ${prev_mean_hourly_duration}s → ${cur_mean_hourly_duration}s<br>
 Changed ${net_change_seconds}s (${net_change_pct}%)<br>
@@ -120,7 +121,7 @@ export const ComparisonMap: React.FC<ComparisonMapProps> = (props) => {
             b: 50,
           },
           title: {
-            text: `Comparing ${prevPartition.year}/${prevPartition.month} and ${partition.year}/${partition.month} between  ${hour}:00-${hour + 1}:00`,
+            text: `Comparing ${monthLabel(prevPartition)} and ${monthLabel(partition)}, ${hourRange(hour)}`,
           },
           paper_bgcolor: "#f5f5f0",
           hoverlabel: {
