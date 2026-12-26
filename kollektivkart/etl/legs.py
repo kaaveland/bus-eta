@@ -13,9 +13,11 @@ from duckdb import DuckDBPyConnection
 
 from . import lake
 
-# A journey is valid when none of its calls are extra, estimated or cancelled,
-# and the time between two calls never differs from the plan by 2 hours or more.
-# This drops the whole journey. The Parquet-based ETL used a running bool_or
+# A journey is valid when none of its calls are extra or cancelled, and the
+# time between two calls never differs from the plan by 2 hours or more.
+# This drops the whole journey. Estimated calls do not: they only drop the legs
+# that start or end at them (see _legs), because a few estimated calls are
+# common on otherwise good journeys (on the metro, most journeys have one). The Parquet-based ETL used a running bool_or
 # over an ordered window, which kept the calls before the first bad one.
 _valid_journeys = """
 with calls as (
@@ -27,7 +29,6 @@ with calls as (
     lineRef,
     directionRef,
     extraCall,
-    estimated,
     journeyCancellation,
     stopCancellation,
     coalesce(extract(epoch from arrivalTime - coalesce(
@@ -55,7 +56,6 @@ select
 group by operatingDate, serviceJourneyId
 having not (
   bool_or(extraCall)
-  or bool_or(estimated)
   or bool_or(journeyCancellation)
   or bool_or(stopCancellation)
   or bool_or(abs(actual_gap - planned_gap) > 7200)
@@ -134,6 +134,8 @@ with canonical as (
     aimedDepartureTime,
     stop as to_stop,
     lag(stop) over w as from_stop,
+    estimated as to_estimated,
+    lag(estimated) over w as from_estimated,
     lat as to_lat,
     lon as to_lon,
     lag(lat) over w as from_lat,
@@ -144,13 +146,18 @@ with canonical as (
 ), timed as (
   from calls
   select
-    * exclude (planned_start_time, arrivalTime, aimedArrivalTime, departureTime, aimedDepartureTime),
+    * exclude (
+      planned_start_time, arrivalTime, aimedArrivalTime, departureTime, aimedDepartureTime,
+      to_estimated, from_estimated
+    ),
     (extract(epoch from arrivalTime - start_time)) :: int4 as actual_duration,
     (extract(epoch from aimedArrivalTime - planned_start_time)) :: int4 as planned_duration,
     (extract(epoch from coalesce(
       arrivalTime - aimedArrivalTime,
       departureTime - aimedDepartureTime))) :: int4 as delay
   where from_stop is not null and start_time is not null
+    -- An estimated time is a prediction, not a recording
+    and not coalesce(to_estimated, false) and not coalesce(from_estimated, false)
 ), plausible as (
   from timed
   select *, actual_duration - planned_duration as deviation

@@ -189,7 +189,8 @@ select
   aimedDepartureTime,
   departureTime,
   dataSource,
-  dataSourceName
+  dataSourceName,
+  estimated
 window stops as (
   partition by serviceJourneyId, operatingDate, stop_id, quay_id
   -- A call can be recorded more than once with the same sequenceNr: keep the latest
