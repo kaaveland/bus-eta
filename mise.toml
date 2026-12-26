@@ -45,3 +45,15 @@ run = [
 [tasks.check]
 description = "Run all typechecking, linting and formatting checks"
 depends = ["check:backend", "check:frontend"]
+
+[tasks.lake-maintain]
+description = "Merge small lake files and delete files from expired snapshots (data/)"
+usage = 'flag "--keep-days <days>" default="7" help="Days to keep expired snapshots and their files; 0 frees the space now"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [ -d .duckdb/extensions ] && [ -z "${DUCKDB_EXTENSION_DIRECTORY:-}" ]; then
+  export DUCKDB_EXTENSION_DIRECTORY="$PWD/.duckdb/extensions"
+fi
+exec uv run python -m kollektivkart.etl.maintain data --keep-days "${usage_keep_days}"
+'''

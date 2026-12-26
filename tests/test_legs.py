@@ -1,57 +1,55 @@
-import os
 from datetime import UTC, date, datetime, timedelta
-
-import pytest
 
 from kollektivkart.etl import lake, legs
 
 DAY = date(2025, 10, 7)
 
 
-@pytest.fixture
-def db(tmp_path, monkeypatch):
-    # Extensions installed into the project, e.g. on a sandboxed laptop (see mise.toml)
-    if "DUCKDB_EXTENSION_DIRECTORY" not in os.environ and os.path.isdir(
-        ".duckdb/extensions"
-    ):
-        monkeypatch.setenv(
-            "DUCKDB_EXTENSION_DIRECTORY", os.path.abspath(".duckdb/extensions")
-        )
-    db = lake.connect(str(tmp_path / "catalog.sqlite"), str(tmp_path / "lake") + os.sep)
-    lake.create_schema(db)
-    return db
+def add_call(
+    db,
+    journey_id: str,
+    seq: int,
+    calls: int,
+    estimated: bool = False,
+    cancelled: bool = False,
+    recorded_earlier_by: timedelta = timedelta(0),
+):
+    """Call `seq` of a journey at stops S0, S1, ... about 550 m apart, 30 s late at each."""
+    aimed = datetime(2025, 10, 7, 8, 0, tzinfo=UTC) + timedelta(minutes=2 * seq)
+    actual = aimed + timedelta(seconds=30)
+    db.execute(
+        """
+        insert into arrivals by name select
+          $recorded as recordedAtTime, 'L:1' as lineRef, 'Outbound' as directionRef,
+          $day as operatingDate, $journey as serviceJourneyId, 'OP' as operatorRef,
+          false as extraJourney, false as journeyCancellation, $quay as stopPointRef,
+          $seq as sequenceNr, 'S0' as originName, $dest as destinationName,
+          false as extraCall, $cancelled as stopCancellation,
+          $aimed as aimedArrivalTime, $actual as arrivalTime,
+          $aimed as aimedDepartureTime, $actual as departureTime,
+          'SRC' as dataSource, 'Source' as dataSourceName, $est as estimated
+        """,
+        dict(
+            recorded=actual - recorded_earlier_by,
+            day=DAY,
+            journey=journey_id,
+            quay=f"Q{seq}",
+            seq=seq,
+            dest=f"S{calls - 1}",
+            aimed=aimed,
+            actual=actual,
+            est=estimated,
+            cancelled=cancelled,
+        ),
+    )
 
 
-def add_journey(db, journey_id: str, estimated: list[bool]):
-    """A journey calling at stops S0, S1, ... about 550 m apart, 30 s late at each."""
-    start = datetime(2025, 10, 7, 8, 0, tzinfo=UTC)
-    for seq, est in enumerate(estimated):
-        aimed = start + timedelta(minutes=2 * seq)
-        actual = aimed + timedelta(seconds=30)
-        db.execute(
-            """
-            insert into arrivals by name select
-              $recorded as recordedAtTime, 'L:1' as lineRef, 'Outbound' as directionRef,
-              $day as operatingDate, $journey as serviceJourneyId, 'OP' as operatorRef,
-              false as extraJourney, false as journeyCancellation, $quay as stopPointRef,
-              $seq as sequenceNr, 'S0' as originName, $dest as destinationName,
-              false as extraCall, false as stopCancellation,
-              $aimed as aimedArrivalTime, $actual as arrivalTime,
-              $aimed as aimedDepartureTime, $actual as departureTime,
-              'SRC' as dataSource, 'Source' as dataSourceName, $est as estimated
-            """,
-            dict(
-                recorded=actual,
-                day=DAY,
-                journey=journey_id,
-                quay=f"Q{seq}",
-                seq=seq,
-                dest=f"S{len(estimated) - 1}",
-                aimed=aimed,
-                actual=actual,
-                est=est,
-            ),
-        )
+def add_journey(
+    db, journey_id: str, estimated: list[bool], cancelled: list[bool] | None = None
+):
+    cancelled = cancelled or [False] * len(estimated)
+    for seq, (est, canc) in enumerate(zip(estimated, cancelled, strict=True)):
+        add_call(db, journey_id, seq, len(estimated), estimated=est, cancelled=canc)
 
 
 def add_stops(db, count: int):
@@ -94,3 +92,102 @@ def test_journey_without_estimated_calls_keeps_all_legs(db):
     legs.run_job(db, False, from_date=DAY)
 
     assert stop_pairs(db, "J") == [("S0", "S1"), ("S1", "S2")]
+
+
+def test_cancelled_call_gives_one_leg_across_it(db):
+    add_stops(db, 5)
+    add_journey(db, "J", [False] * 5, cancelled=[False, False, True, False, False])
+    legs.run_job(db, False, from_date=DAY)
+
+    assert db.execute("select serviceJourneyId from valid_journeys").fetchall() == [
+        ("J",)
+    ]
+    assert stop_pairs(db, "J") == [("S0", "S1"), ("S1", "S3"), ("S3", "S4")]
+    planned = db.execute(
+        "select planned_duration from legs where from_stop = 'S1'"
+    ).fetchall()
+    assert planned == [(240,)]
+
+
+def test_reinstated_call_is_kept(db):
+    add_stops(db, 3)
+    add_journey(db, "J", [False] * 3)
+    add_call(db, "J", 1, 3, cancelled=True, recorded_earlier_by=timedelta(minutes=10))
+    legs.run_job(db, False, from_date=DAY)
+
+    assert stop_pairs(db, "J") == [("S0", "S1"), ("S1", "S2")]
+
+
+def test_legs_carry_stop_place_ids(db):
+    add_stops(db, 3)
+    add_journey(db, "J", [False] * 3)
+    legs.run_job(db, False, from_date=DAY)
+
+    assert db.execute(
+        "select from_stop_id, to_stop_id from legs order by sequenceNr"
+    ).fetchall() == [("S0", "S1"), ("S1", "S2")]
+
+
+def test_schema_adds_stop_id_columns_to_existing_legs(db):
+    db.execute("alter table legs drop column from_stop_id")
+    db.execute("alter table legs drop column to_stop_id")
+    lake.create_schema(db)
+    columns = {row[0] for row in db.execute("describe legs").fetchall()}
+    assert {"from_stop_id", "to_stop_id"} <= columns
+
+
+def calls(db) -> list[tuple[str, int, str, int]]:
+    return db.execute(
+        "select serviceJourneyId, sequenceNr, stop_id, arrival_delay from calls "
+        "order by serviceJourneyId, sequenceNr"
+    ).fetchall()
+
+
+def test_calls_has_every_kept_call_with_stop_ids(db):
+    add_stops(db, 3)
+    add_journey(db, "J1", [False, True, False])
+    add_journey(db, "J2", [False] * 3, cancelled=[False, True, False])
+    legs.run_job(db, False, from_date=DAY)
+
+    assert calls(db) == [
+        ("J1", 0, "S0", 30),
+        ("J1", 1, "S1", 30),
+        ("J1", 2, "S2", 30),
+        ("J2", 0, "S0", 30),
+        ("J2", 2, "S2", 30),
+    ]
+    assert db.execute(
+        "select estimated from calls where serviceJourneyId = 'J1' order by sequenceNr"
+    ).fetchall() == [(False,), (True,), (False,)]
+
+
+def test_days_with_legs_but_no_calls_get_calls(db):
+    add_stops(db, 3)
+    add_journey(db, "J", [False] * 3)
+    legs.run_job(db, False, from_date=DAY)
+    db.execute("delete from calls")
+
+    legs.run_job(db, False, from_date=DAY)
+
+    assert [row[2] for row in calls(db)] == ["S0", "S1", "S2"]
+    assert stop_pairs(db, "J") == [("S0", "S1"), ("S1", "S2")]
+
+
+def test_lake_writes_zstd(db):
+    # Small inserts are inlined in the catalog, so check the setting itself
+    assert db.execute(
+        "select value from lake.options() where option_name = 'parquet_compression'"
+    ).fetchall() == [("zstd",)]
+
+
+def test_implausible_times_give_no_delay_in_calls(db):
+    add_stops(db, 3)
+    add_journey(db, "J", [False] * 3)
+    db.execute(
+        "update arrivals set departureTime = '0001-01-01 01:17:28+00' where sequenceNr = 1"
+    )
+    legs.run_job(db, False, from_date=DAY)
+
+    assert db.execute(
+        "select arrival_delay, departure_delay from calls where sequenceNr = 1"
+    ).fetchall() == [(30, None)]

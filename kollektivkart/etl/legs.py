@@ -1,5 +1,5 @@
 """
-arrivals -> valid_journeys -> clean_arrivals (view) -> route_name, legs
+arrivals -> valid_journeys -> clean_arrivals (view) -> route_name, legs, calls
 
 Each step works one operatingDate at a time, and only on days that its
 source has and its destination lacks (or every day from `from_date` when
@@ -13,11 +13,10 @@ from duckdb import DuckDBPyConnection
 
 from . import lake
 
-# A journey is valid when none of its calls are extra or cancelled, and the
-# time between two calls never differs from the plan by 2 hours or more.
-# This drops the whole journey. Estimated calls do not: they only drop the legs
-# that start or end at them (see _legs), because a few estimated calls are
-# common on otherwise good journeys (on the metro, most journeys have one). The Parquet-based ETL used a running bool_or
+# A journey is valid when it is not cancelled, none of its calls are extra,
+# and the time between two calls never differs from the plan by 2 hours or more.
+# This drops the whole journey. Estimated and cancelled calls only drop legs:
+# many good journeys have one. The Parquet-based ETL used a running bool_or
 # over an ordered window, which kept the calls before the first bad one.
 _valid_journeys = """
 with calls as (
@@ -30,7 +29,6 @@ with calls as (
     directionRef,
     extraCall,
     journeyCancellation,
-    stopCancellation,
     coalesce(extract(epoch from arrivalTime - coalesce(
       lag(arrivalTime) over journey,
       lag(departureTime) over journey
@@ -40,6 +38,7 @@ with calls as (
       lag(aimedDepartureTime) over journey
     )), 0) as planned_gap
   where operatingDate between $first and $last
+    and not coalesce(stopCancellation, false)
   window journey as (
     partition by serviceJourneyId, operatingDate
     order by sequenceNr, recordedAtTime desc, aimedArrivalTime desc
@@ -57,7 +56,6 @@ group by operatingDate, serviceJourneyId
 having not (
   bool_or(extraCall)
   or bool_or(journeyCancellation)
-  or bool_or(stopCancellation)
   or bool_or(abs(actual_gap - planned_gap) > 7200)
 )
 """
@@ -134,6 +132,8 @@ with canonical as (
     aimedDepartureTime,
     stop as to_stop,
     lag(stop) over w as from_stop,
+    stop_id as to_stop_id,
+    lag(stop_id) over w as from_stop_id,
     estimated as to_estimated,
     lag(estimated) over w as from_estimated,
     lat as to_lat,
@@ -179,6 +179,29 @@ order by operatingDate, from_stop, lineRef
 """
 
 
+# Sorted so that looking up one stop reads few row groups
+_calls = """
+from batch_arrivals
+select
+  operatingDate,
+  dataSource,
+  lineRef,
+  directionRef,
+  serviceJourneyId,
+  sequenceNr,
+  stop_id,
+  aimedArrivalTime,
+  aimedDepartureTime,
+  -- Some feeds have placeholder times, such as year 1
+  case when abs(extract(epoch from arrivalTime - aimedArrivalTime)) < 7200
+    then extract(epoch from arrivalTime - aimedArrivalTime) :: int4 end as arrival_delay,
+  case when abs(extract(epoch from departureTime - aimedDepartureTime)) < 7200
+    then extract(epoch from departureTime - aimedDepartureTime) :: int4 end as departure_delay,
+  estimated
+order by stop_id, operatingDate
+"""
+
+
 def _need(
     db: DuckDBPyConnection, source: str, dest: str, invalidate: bool, from_date: date
 ) -> list[date]:
@@ -203,11 +226,14 @@ def run_job(
         )
         lake.replace_days(db, "valid_journeys", first, last, _valid_journeys)
 
-    need = _need(db, "valid_journeys", "legs", invalidate, from_date)
+    # route_name, legs and calls share a batch of clean arrivals
+    need = sorted(
+        set(_need(db, "valid_journeys", "legs", invalidate, from_date))
+        | set(_need(db, "valid_journeys", "calls", invalidate, from_date))
+    )
     logging.info("Need to calculate legs for %s days", len(need))
     for first, last in lake.day_batches(need, batch_days):
         logging.info("Calculate legs for %s to %s", first.isoformat(), last.isoformat())
-        # route_name and legs both read the batch of clean arrivals
         db.execute(
             "create or replace temp table batch_arrivals as "
             "from clean_arrivals where operatingDate between $first and $last",
@@ -215,4 +241,5 @@ def run_job(
         )
         lake.replace_days(db, "route_name", first, last, _route_name)
         lake.replace_days(db, "legs", first, last, _legs)
+        lake.replace_days(db, "calls", first, last, _calls)
     db.execute("drop table if exists batch_arrivals")

@@ -116,7 +116,27 @@ create table if not exists legs (
   to_lon double,
   from_lat double,
   from_lon double,
-  air_distance_meters integer
+  air_distance_meters integer,
+  -- Stop names are not unique
+  from_stop_id varchar,
+  to_stop_id varchar
+);
+
+-- Not partitioned: partitioned writes do not keep the stop_id order
+create table if not exists calls (
+  operatingDate date,
+  dataSource varchar,
+  lineRef varchar,
+  directionRef varchar,
+  serviceJourneyId varchar,
+  sequenceNr bigint,
+  stop_id varchar,
+  aimedArrivalTime timestamptz,
+  aimedDepartureTime timestamptz,
+  -- Delays compress much better than timestamps
+  arrival_delay integer,
+  departure_delay integer,
+  estimated boolean
 );
 
 -- month is last, matching the column order of the old Parquet-based stats.db.
@@ -146,10 +166,20 @@ create table if not exists leg_stats (
 );
 """
 
+_added_columns = [
+    ("legs", "from_stop_id", "varchar"),
+    ("legs", "to_stop_id", "varchar"),
+]
+
 # Monthly partitions: a daily partition would give ~1300 folders per table.
 # DuckLake also skips files using per-file min/max statistics, so a filter on
 # a single operatingDate only reads the files that can contain that day.
-_partitioned_by_month = ["arrivals", "valid_journeys", "route_name", "legs"]
+_partitioned_by_month = [
+    "arrivals",
+    "valid_journeys",
+    "route_name",
+    "legs",
+]
 
 _views = """
 create or replace view stopdata as
@@ -179,6 +209,7 @@ select
   operatorRef,
   extraJourney,
   name as stop,
+  stop_id,
   lat,
   lon,
   sequenceNr,
@@ -198,6 +229,8 @@ window stops as (
 )
 qualify
   row_number() over stops = 1
+  -- After picking the latest record, so a reinstated call is kept
+  and not coalesce(stopCancellation, false)
   and (
     (extract (epoch from coalesce(
         arrivalTime - aimedArrivalTime,
@@ -259,7 +292,11 @@ def create_schema(db: DuckDBPyConnection):
             dict(lake=LAKE),
         ).fetchall()
     }
+    # Trade off slower writes for smaller files
+    db.execute(f"call {LAKE}.set_option('parquet_compression', 'zstd')")
     db.execute(_tables)
+    for table, column, kind in _added_columns:
+        db.execute(f"alter table {table} add column if not exists {column} {kind}")
     for table in set(_partitioned_by_month) - existing:
         db.execute(
             f"alter table {table} set partitioned by (year(operatingDate), month(operatingDate))"
@@ -326,7 +363,8 @@ def replace_days(
             f"delete from {table} where operatingDate between $first and $last", params
         )
         db.execute(
-            f"insert into {table} by name ({query})",
+            # No parentheses: they would lose the query's order by
+            f"insert into {table} by name {query}",
             {k: v for k, v in params.items() if f"${k}" in query} or None,
         )
         db.commit()

@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 import psutil
 
-from . import lake, leg_stats, legs, mkdb
+from . import lake, leg_stats, legs, mkdb, stop_groups
 
 parser = ArgumentParser(
     description=__doc__, formatter_class=RawDescriptionHelpFormatter
@@ -94,6 +94,7 @@ def main():
             from_date=from_date,
             to_date=date.today() - timedelta(days=1),
         )
+    stop_groups.run_job(db)
     if opts.invalidate:
         logging.info("Invalidate downstream of BQ")
     legs.run_job(db, opts.invalidate, from_date=from_date, batch_days=opts.batch_days)
