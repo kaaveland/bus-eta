@@ -51,7 +51,6 @@ export default function Planner({ partitions }: PlannerProps) {
 
   const [names, setNames] = useState<{ from?: string; to?: string }>({});
   const [response, setResponse] = useState<PlannerResponse | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const update = (changes: Record<string, string>) => {
@@ -60,33 +59,32 @@ export default function Planner({ partitions }: PlannerProps) {
     setParams(next);
   };
 
-  // Buses that leave after the deadline still tell how long the last
-  // minutes wait, so fetch a while past it
-  const start = deadline - WINDOW_MINUTES * 60 - 600;
-  const end = deadline + 90 * 60;
-
   useEffect(() => {
     if (!from || !to) return;
     let current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true);
-    plannerTrips(from, to, start, end)
+    setError(null);
+    plannerTrips(from, to)
       .then((r) => {
         if (!current) return;
         setResponse(r);
         setNames({ from: r.from.name, to: r.to.name });
-        setError(null);
+        // So the swap button is quick
+        plannerTrips(to, from).catch(() => {});
       })
-      .catch((e: unknown) => current && setError(String(e)))
-      .finally(() => current && setLoading(false));
+      .catch((e: unknown) => current && setError(String(e)));
     return () => {
       current = false;
     };
-  }, [from, to, start, end]);
+  }, [from, to]);
+
+  // The previous answer stays up, dimmed, until the new one is in
+  const stale =
+    response !== null && (response.from.id !== from || response.to.id !== to);
 
   const analysis = useMemo(
     () =>
-      response && response.from.id === from && response.to.id === to
+      response
         ? analyse(response.trips, {
             deadline,
             windowMinutes: WINDOW_MINUTES,
@@ -94,7 +92,7 @@ export default function Planner({ partitions }: PlannerProps) {
             target,
           })
         : null,
-    [response, from, to, deadline, days.value, target],
+    [response, deadline, days.value, target],
   );
 
   const targetLabel = TARGETS.find((t) => t.value === target)!.label;
@@ -177,9 +175,10 @@ export default function Planner({ partitions }: PlannerProps) {
       ) : error ? (
         <p className="planner-hint">Couldn't load the trips: {error}</p>
       ) : !analysis || !response ? (
-        <p className="planner-hint">Loading...</p>
+        <Loading />
       ) : (
-        <>
+        <div className="planner-result" aria-busy={stale}>
+          {stale && <Loading />}
           <Answer
             recommendation={analysis.recommendation}
             fromName={response.from.name}
@@ -240,7 +239,6 @@ export default function Planner({ partitions }: PlannerProps) {
             </table>
           )}
           <p className="planner-note">
-            {loading ? "Updating… " : ""}
             Based on {analysis.days} {days.plural} from {response.first} to{" "}
             {response.last}. Time is counted from when you're at the stop: the
             wait plus the ride. {Math.round(analysis.coverage * 100)}% of the
@@ -248,9 +246,18 @@ export default function Planner({ partitions }: PlannerProps) {
             departure without times could have been the one you caught are left
             out.
           </p>
-        </>
+        </div>
       )}
     </div>
+  );
+}
+
+function Loading() {
+  return (
+    <p className="planner-loading" role="status">
+      <span className="spinner" aria-hidden="true" />
+      Loading trips…
+    </p>
   );
 }
 

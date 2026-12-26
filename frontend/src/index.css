@@ -226,6 +226,65 @@ body {
   font-size: 0.8rem;
 }
 
+.planner-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1rem 2rem;
+  color: #666666;
+  /* Answers from the cache come too quickly to show it */
+  animation: appear 0s 0.2s both;
+}
+
+.planner-result {
+  position: relative;
+}
+
+.planner-result > .planner-loading {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  z-index: 1;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  transform: translateX(-50%);
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+}
+
+.planner-result[aria-busy="true"] > :not(.planner-loading) {
+  opacity: 0.4;
+  transition: opacity 0.2s 0.2s;
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid #cce3fd;
+  border-top-color: #1b64be;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
 .planner-explain {
   margin: 0.5rem 2rem 1.5rem;
   color: #333333;

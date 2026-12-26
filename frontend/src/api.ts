@@ -226,13 +226,26 @@ export type PlannerResponse = {
 };
 
 // Trips that leave `from` between start and end, in seconds after midnight
-export async function plannerTrips(
+// Kept so swapping back and prefetching don't ask again
+const plannerCache = new Map<string, Promise<PlannerResponse>>();
+const PLANNER_CACHE_SIZE = 10;
+
+// The whole day: the query costs the same, and changing the deadline
+// needs no new request
+export function plannerTrips(
   from: string,
   to: string,
-  start: number,
-  end: number,
 ): Promise<PlannerResponse> {
-  return await fetchJson(
-    `planner/trips/${encodeURIComponent(from)}/${encodeURIComponent(to)}?start=${start}&end=${end}`,
+  const key = `${from}|${to}`;
+  const cached = plannerCache.get(key);
+  if (cached) return cached;
+  const response = fetchJson<PlannerResponse>(
+    `planner/trips/${encodeURIComponent(from)}/${encodeURIComponent(to)}`,
   );
+  response.catch(() => plannerCache.delete(key));
+  plannerCache.set(key, response);
+  if (plannerCache.size > PLANNER_CACHE_SIZE) {
+    plannerCache.delete(plannerCache.keys().next().value!);
+  }
+  return response;
 }
