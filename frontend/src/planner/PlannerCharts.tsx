@@ -96,7 +96,6 @@ function bands(
 
 interface PlannerChartsProps {
   minutes: MinuteStats[];
-  deadline: number;
   target: number;
   recommendation: MinuteStats | null;
   fromName: string;
@@ -105,7 +104,6 @@ interface PlannerChartsProps {
 
 export default function PlannerCharts({
   minutes,
-  deadline,
   target,
   recommendation,
   fromName,
@@ -121,16 +119,6 @@ export default function PlannerCharts({
       (m) =>
         `${minutesLabel(m.journey.p50)} (wait ${minutesLabel(m.wait.p50)}, at ${toName} ${clock(m.arrival.p50)})`,
     ),
-    {
-      type: "scatter" as const,
-      mode: "lines" as const,
-      x,
-      y: minutes.map((m) => asMinutes(deadline - m.at)),
-      yaxis: "y" as const,
-      line: { width: 1.5, color: INK_SECONDARY, dash: "dash" as const },
-      name: `Time left until ${clock(deadline)}`,
-      hovertemplate: `Time left until ${clock(deadline)}: %{y:.0f} min<extra></extra>`,
-    },
     ...bands(
       minutes,
       (m) => m.wait,

@@ -192,7 +192,6 @@ export default function Planner({ partitions }: PlannerProps) {
             <>
               <PlannerCharts
                 minutes={analysis.minutes}
-                deadline={deadline}
                 target={target}
                 recommendation={analysis.recommendation}
                 fromName={response.from.name}
@@ -201,7 +200,6 @@ export default function Planner({ partitions }: PlannerProps) {
               <HowToRead
                 fromName={response.from.name}
                 toName={response.to.name}
-                deadline={deadline}
               />
             </>
           )}
@@ -335,10 +333,9 @@ function Answer({
 interface HowToReadProps {
   fromName: string;
   toName: string;
-  deadline: number;
 }
 
-function HowToRead({ fromName, toName, deadline }: HowToReadProps) {
+function HowToRead({ fromName, toName }: HowToReadProps) {
   return (
     <section className="planner-explain">
       <h3>How to read the charts</h3>
@@ -355,8 +352,6 @@ function HowToRead({ fromName, toName, deadline }: HowToReadProps) {
         </strong>{" "}
         A narrow band means it takes about the same time every day. A wide band
         means it varies from day to day, so you need more margin to be sure.
-        Where the bands are below the dashed line, you're at {toName} before{" "}
-        {clock(deadline)}.
       </p>
       <p>
         The saw-tooth comes from the timetable: the wait is shortest right
