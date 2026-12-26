@@ -243,3 +243,8 @@ def run_job(
         lake.replace_days(db, "legs", first, last, _legs)
         lake.replace_days(db, "calls", first, last, _calls)
     db.execute("drop table if exists batch_arrivals")
+    db.execute(
+        "create or replace table calls_range as "
+        "select min(operatingDate) as first_date, max(operatingDate) as last_date "
+        "from calls"
+    )

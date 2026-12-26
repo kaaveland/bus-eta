@@ -235,3 +235,156 @@ def comparisons(
         .df()
         .sort_values(by="abs_net_change_proportion")
     )
+
+
+def latest_call_date(db: DuckDBPyConnection) -> date | None:
+    # Until the ETL has written calls_range, the last day of arrivals is close
+    return db.sql(
+        "select coalesce("
+        "(select max(last_date) from calls_range), "
+        "(select max(max_date) from arrivals_stats))"
+    ).fetchall()[0][0]
+
+
+def _like_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _line_label(line_ref: str) -> str:
+    return line_ref.split(":")[-1].split("_")[-1]
+
+
+_stop_group_candidates = """
+select group_id, any_value(group_name) as group_name, list(stop_id) as stop_ids,
+  avg(lat) as lat, avg(lon) as lon
+from stop_groups
+where stop_groups.group_name ilike $prefix escape '\\'
+  or stop_groups.group_name ilike $word escape '\\'
+  or stop_groups.name ilike $prefix escape '\\'
+group by group_id
+order by any_value(stop_groups.group_name ilike $prefix escape '\\') desc,
+  length(any_value(stop_groups.group_name)), any_value(stop_groups.group_name)
+limit 50
+"""
+
+_lines_at_stops = """
+select stop_id, dataSource, lineRef, count(*) as calls
+from calls
+where operatingDate > $since and list_contains($stop_ids, stop_id)
+group by all
+"""
+
+
+def search_stop_groups(
+    db: DuckDBPyConnection, text: str, since: date, limit: int = 15
+) -> list[dict]:
+    """Stop groups whose name matches, with the lines that called there since `since`."""
+    escaped = _like_escape(text)
+    candidates = db.execute(
+        _stop_group_candidates,
+        dict(prefix=f"{escaped}%", word=f"% {escaped}%"),
+    ).fetchall()
+    stop_ids = [stop_id for c in candidates for stop_id in c[2]]
+    if not stop_ids:
+        return []
+    group_of = {stop_id: c[0] for c in candidates for stop_id in c[2]}
+    lines: dict[str, dict[tuple[str, str], int]] = {}
+    for stop_id, data_source, line_ref, calls in db.execute(
+        _lines_at_stops, dict(since=since, stop_ids=stop_ids)
+    ).fetchall():
+        per_group = lines.setdefault(group_of[stop_id], {})
+        per_group[(data_source, line_ref)] = (
+            per_group.get((data_source, line_ref), 0) + calls
+        )
+    found = []
+    for group_id, name, _, lat, lon in candidates:
+        if group_id not in lines:
+            continue
+        busiest = sorted(lines[group_id].items(), key=lambda kv: -kv[1])
+        found.append(
+            dict(
+                id=group_id,
+                name=name,
+                lat=lat,
+                lon=lon,
+                data_sources=sorted({ds for (ds, _) in lines[group_id]}),
+                lines=[_line_label(ref) for (_, ref), _ in busiest[:8]],
+            )
+        )
+    return found[:limit]
+
+
+def stop_group(db: DuckDBPyConnection, group_id: str) -> tuple[str, list[str]] | None:
+    rows = db.execute(
+        "select any_value(group_name), list(stop_id) from stop_groups where group_id = $id",
+        dict(id=group_id),
+    ).fetchall()
+    if not rows or rows[0][0] is None:
+        return None
+    return rows[0][0], rows[0][1]
+
+
+# Times are seconds after local midnight of the operating day, so a trip after
+# midnight is past 86400. Measured times are null when the call was estimated.
+_planner_trips = """
+with a as (
+  from calls
+  where operatingDate between $first and $last and list_contains($from_ids, stop_id)
+), b as (
+  from calls
+  where operatingDate between $first and $last and list_contains($to_ids, stop_id)
+), trips as (
+  select
+    a.operatingDate,
+    a.dataSource,
+    a.lineRef,
+    a.aimedDepartureTime as sched_dep,
+    case when not a.estimated then a.aimedDepartureTime + to_seconds(a.departure_delay) end as dep,
+    b.aimedArrivalTime as sched_arr,
+    case when not b.estimated then b.aimedArrivalTime + to_seconds(b.arrival_delay) end as arr
+  from a join b using (operatingDate, serviceJourneyId)
+  where a.sequenceNr < b.sequenceNr and a.aimedDepartureTime is not null
+    and epoch(timezone('Europe/Oslo', a.aimedDepartureTime) - a.operatingDate::timestamp)
+      between $start and $end
+  -- A journey that passes A several times is a departure from each pass
+  qualify row_number() over (
+    partition by a.operatingDate, a.serviceJourneyId, a.sequenceNr order by b.sequenceNr
+  ) = 1
+)
+select
+  strftime(operatingDate, '%Y-%m-%d') as date,
+  isodow(operatingDate) as weekday,
+  dataSource as data_source,
+  lineRef as line_ref,
+  epoch(timezone('Europe/Oslo', sched_dep) - operatingDate::timestamp)::int as sched_dep,
+  epoch(timezone('Europe/Oslo', dep) - operatingDate::timestamp)::int as dep,
+  epoch(timezone('Europe/Oslo', sched_arr) - operatingDate::timestamp)::int as sched_arr,
+  epoch(timezone('Europe/Oslo', arr) - operatingDate::timestamp)::int as arr
+from trips
+order by date, sched_dep
+"""
+
+
+def planner_trips(
+    db: DuckDBPyConnection,
+    from_ids: list[str],
+    to_ids: list[str],
+    first: date,
+    last: date,
+    start: int = 0,
+    end: int = 2 * 86400,
+) -> pd.DataFrame:
+    """Trips that leave A between `start` and `end`, in seconds after midnight."""
+    df = db.execute(
+        _planner_trips,
+        dict(
+            from_ids=from_ids,
+            to_ids=to_ids,
+            first=first,
+            last=last,
+            start=start,
+            end=end,
+        ),
+    ).df()
+    df["line"] = df["line_ref"].map(_line_label)
+    return df

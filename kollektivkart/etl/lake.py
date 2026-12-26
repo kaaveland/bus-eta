@@ -139,6 +139,9 @@ create table if not exists calls (
   estimated boolean
 );
 
+-- Finding these in calls takes a second, too slow for the webapp
+create table if not exists calls_range (first_date date, last_date date);
+
 -- month is last, matching the column order of the old Parquet-based stats.db.
 create table if not exists leg_stats (
   dataSource varchar,

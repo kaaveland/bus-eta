@@ -1,5 +1,10 @@
+import type { PlannerTrips } from "./planner/analysis.ts";
+
 // Find definitions/routes in api.py
-const BASE_URL = "https://kollektivcache.b-cdn.net/kollektivkart/";
+// Set VITE_API_BASE_URL to use a local API, like http://127.0.0.1:5000/api/
+const BASE_URL: string =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
+  "https://kollektivcache.b-cdn.net/kollektivkart/";
 
 export type StatsDataResponse = {
   aggregated_count: number;
@@ -198,3 +203,36 @@ export const comparisonStats = async ({
     `comparison/${current.year}/${current.month}/${previous.year}/${previous.month}/${hour}${qstring}`,
   );
 };
+
+export type StopGroup = {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  data_sources: string[];
+  lines: string[];
+};
+
+export async function searchStops(text: string): Promise<StopGroup[]> {
+  return await fetchJson(`planner/stops?q=${encodeURIComponent(text)}`);
+}
+
+export type PlannerResponse = {
+  from: { id: string; name: string };
+  to: { id: string; name: string };
+  first: string;
+  last: string;
+  trips: PlannerTrips;
+};
+
+// Trips that leave `from` between start and end, in seconds after midnight
+export async function plannerTrips(
+  from: string,
+  to: string,
+  start: number,
+  end: number,
+): Promise<PlannerResponse> {
+  return await fetchJson(
+    `planner/trips/${encodeURIComponent(from)}/${encodeURIComponent(to)}?start=${start}&end=${end}`,
+  );
+}

@@ -25,17 +25,22 @@ def set_headers(response: Response) -> Response:
     return response
 
 
+def columns(df: pd.DataFrame) -> dict[str, object]:
+    return {
+        column: df[column].to_numpy()
+        if is_numeric_dtype(df[column])
+        else df[column].tolist()
+        for column in df.columns
+    }
+
+
+def json_response(data: object, status: int = 200) -> Response:
+    resp = orjson.dumps(data, option=orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NAIVE_UTC)
+    return Response(resp, status=status, content_type="application/json")
+
+
 def to_json(df: pd.DataFrame) -> Response:
-    resp = orjson.dumps(
-        {
-            column: df[column].to_numpy()
-            if is_numeric_dtype(df[column])
-            else df[column].tolist()
-            for column in df.columns
-        },
-        option=orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NAIVE_UTC,
-    )
-    return Response(resp, content_type="application/json")
+    return json_response(columns(df))
 
 
 @app.route("/hot-spots/<int:year>/<int:month>/<int:hour>")
@@ -133,4 +138,41 @@ def readycheck():
         orjson.dumps(response),
         status=500 if stale else 200,
         content_type="application/json",
+    )
+
+
+PLANNER_DAYS = 90
+
+
+@app.route("/planner/stops")
+def planner_stops() -> Response:
+    text = request.args.get("q", "").strip()
+    latest = queries.latest_call_date(g.db)
+    if len(text) < 2 or latest is None:
+        return json_response([])
+    found = queries.search_stop_groups(g.db, text, since=latest - timedelta(days=14))
+    return json_response(found)
+
+
+@app.route("/planner/trips/<from_group>/<to_group>")
+def planner_trips(from_group: str, to_group: str) -> Response:
+    origin = queries.stop_group(g.db, from_group)
+    destination = queries.stop_group(g.db, to_group)
+    latest = queries.latest_call_date(g.db)
+    if origin is None or destination is None or latest is None:
+        return json_response(dict(error="unknown stop"), status=404)
+    first = latest - timedelta(days=PLANNER_DAYS - 1)
+    start = request.args.get("start", 0, type=int)
+    end = request.args.get("end", 2 * 86400, type=int)
+    trips = queries.planner_trips(
+        g.db, origin[1], destination[1], first, latest, start=start, end=end
+    )
+    return json_response(
+        {
+            "from": dict(id=from_group, name=origin[0]),
+            "to": dict(id=to_group, name=destination[0]),
+            "first": first.isoformat(),
+            "last": latest.isoformat(),
+            "trips": columns(trips),
+        }
     )

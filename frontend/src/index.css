@@ -93,3 +93,188 @@ h2 {
 body {
   background-color: #f5f5f0;
 }
+
+.controls input {
+  padding: 0.5rem;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 0.95rem;
+  color: #333;
+}
+
+.stop-search {
+  position: relative;
+}
+
+.stop-search input {
+  width: 20ch;
+}
+
+.stop-results {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  min-width: 28ch;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.stop-results li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+}
+
+.stop-results li[aria-selected="true"] {
+  background: #e8f1fc;
+}
+
+.stop-name {
+  color: #191919;
+  font-weight: 500;
+}
+
+.stop-lines {
+  color: #666;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.swap {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: white;
+  cursor: pointer;
+}
+
+.answer-card {
+  margin: 0 2rem 1.5rem;
+  padding: 1.25rem 1.5rem;
+  background: #ffffff;
+  border-left: 6px solid #1b64be;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  color: #191919;
+}
+
+.answer-card-empty {
+  border-left-color: #999999;
+}
+
+.answer-card p {
+  margin: 0;
+}
+
+.answer-lead {
+  color: #666666;
+}
+
+.answer-headline {
+  margin: 0.25rem 0 !important;
+  font-size: 1.9rem;
+  font-weight: 600;
+}
+
+.answer-headline time {
+  color: #1b64be;
+}
+
+.answer-bus {
+  font-size: 1.05rem;
+}
+
+.answer-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2.5rem;
+  margin: 1.25rem 0 0;
+}
+
+.answer-stats div {
+  display: flex;
+  flex-direction: column;
+}
+
+.answer-stats dt {
+  color: #666666;
+  font-size: 0.9rem;
+}
+
+.answer-stats dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-stats span {
+  color: #666666;
+  font-size: 0.85rem;
+}
+
+.answer-footnote {
+  margin-top: 0.75rem !important;
+  color: #999999;
+  font-size: 0.8rem;
+}
+
+.planner-explain {
+  margin: 0.5rem 2rem 1.5rem;
+  color: #333333;
+  line-height: 1.5;
+}
+
+.planner-explain p,
+.planner-hint,
+.planner-note,
+.answer-card p {
+  text-wrap: pretty;
+}
+
+.planner-explain h3 {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+
+.planner-explain p {
+  margin: 0 0 0.75rem;
+}
+
+.planner-hint,
+.planner-note {
+  margin: 1rem 2rem;
+  color: #666;
+}
+
+.departures {
+  margin: 1rem 2rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.departures caption {
+  text-align: left;
+  margin-bottom: 0.5rem;
+  color: #555;
+  font-weight: 500;
+}
+
+.departures th,
+.departures td {
+  padding: 0.3rem 0.8rem;
+  text-align: right;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.departures th:first-child,
+.departures td:first-child {
+  text-align: left;
+}

@@ -19,13 +19,14 @@ MERGE_DISTANCE_METERS = 600
 # Nothing calls at the parents that only group other stop places
 _stop_places = """
 select
-  id,
-  name,
-  parentRef.ref as parent,
-  location_latitude as lat,
-  location_longitude as lon
-from stops
-where id not in (select parentRef.ref from stops where parentRef.ref is not null)
+  stops.id,
+  stops.name,
+  stops.parentRef.ref as parent,
+  parent.name as parent_name,
+  stops.location_latitude as lat,
+  stops.location_longitude as lon
+from stops left join stops parent on parent.id = stops.parentRef.ref
+where stops.id not in (select parentRef.ref from stops where parentRef.ref is not null)
 """
 
 _near_same_name = """
@@ -76,7 +77,7 @@ def stop_groups(db: DuckDBPyConnection) -> pa.Table:
         components.union(a, b)
 
     group_ids = [components.find(stop_id) for stop_id in ids]
-    return places.select(["id", "name", "lat", "lon"]).append_column(
+    return places.select(["id", "name", "parent_name", "lat", "lon"]).append_column(
         "group_id", pa.array(group_ids, pa.string())
     )
 
@@ -85,7 +86,8 @@ _write = """
 create or replace table stop_groups as
 with named as (
   from groups
-  select group_id, mode(name) as group_name
+  -- The parent stop place's name is the one the stop is known by
+  select group_id, coalesce(mode(parent_name), mode(name)) as group_name
   group by group_id
 )
 from groups join named using (group_id)

@@ -4,6 +4,7 @@ import HotSpots from "./HotSpots.tsx";
 import LegStats from "./LegStats.tsx";
 import Comparison from "./Comparison.tsx";
 import About from "./About.tsx";
+import Planner from "./planner/Planner.tsx";
 
 export interface AppRoutesProps {
   bootstrap: Bootstrap;
@@ -21,6 +22,10 @@ export const AppRoutes = ({ bootstrap }: AppRoutesProps) => {
               dataSources={bootstrap.dataSources}
             />
           }
+        />
+        <Route
+          path="/planner"
+          element={<Planner partitions={bootstrap.partitions} />}
         />
         <Route path="/:year/:month/:hour">
           <Route

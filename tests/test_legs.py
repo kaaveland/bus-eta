@@ -161,6 +161,16 @@ def test_calls_has_every_kept_call_with_stop_ids(db):
     ).fetchall() == [(False,), (True,), (False,)]
 
 
+def test_calls_range_has_the_first_and_last_day(db):
+    add_stops(db, 2)
+    add_journey(db, "J1", [False, False])
+    legs.run_job(db, False, from_date=DAY)
+
+    assert db.execute("select first_date, last_date from calls_range").fetchall() == [
+        (DAY, DAY)
+    ]
+
+
 def test_days_with_legs_but_no_calls_get_calls(db):
     add_stops(db, 3)
     add_journey(db, "J", [False] * 3)

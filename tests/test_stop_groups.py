@@ -58,13 +58,23 @@ def test_different_names_close_together_are_two_groups(db):
     assert len(groups(db)) == 2
 
 
-def test_group_is_named_by_its_most_common_name(db):
+def test_group_is_named_by_its_parent(db):
     add_stop(db, "P", "Station", 59.74, 10.205)
-    add_stop(db, "S1", "Station", 59.7401, 10.2052, parent="P")
-    add_stop(db, "S2", "Station", 59.7402, 10.2052, parent="P")
-    add_stop(db, "S3", "Station bus", 59.7398, 10.2044, parent="P")
+    add_stop(db, "S1", "Station rail", 59.7401, 10.2052, parent="P")
+    add_stop(db, "S2", "Station bus", 59.7398, 10.2044, parent="P")
     stop_groups.run_job(db)
 
     assert db.execute("select distinct group_name from stop_groups").fetchall() == [
         ("Station",)
+    ]
+
+
+def test_group_without_parent_is_named_by_its_most_common_name(db):
+    add_stop(db, "A", "Stadium", 63.413, 10.4096)
+    add_stop(db, "B", "Stadium", 63.4125, 10.3992)
+    add_stop(db, "C", "Stadium", 63.4128, 10.4044)
+    stop_groups.run_job(db)
+
+    assert db.execute("select distinct group_name from stop_groups").fetchall() == [
+        ("Stadium",)
     ]

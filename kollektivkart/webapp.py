@@ -19,6 +19,9 @@ create view datasources as
   select dataSource, dataSourceName;
 create view datasource_line as from lake.datasource_line;
 create view stop_line as from lake.stop_line;
+create view calls as from lake.calls;
+create view calls_range as from lake.calls_range;
+create view stop_groups as from lake.stop_groups;
 create view arrivals_stats as
   select
     min(operatingDate) as min_date,
@@ -47,6 +50,7 @@ def _connect_lake(catalog: str, data_path: str) -> duckdb.DuckDBPyConnection:
     return lake_db
 
 
+# No gunicorn --preload: the lake's SQLite catalog must not be shared across a fork
 if os.environ.get("STATS_SOURCE", "stats.db") == "lake":
     db = _connect_lake(
         os.environ.get("LAKE_CATALOG", os.path.join(root, "catalog.sqlite")),

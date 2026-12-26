@@ -19,6 +19,9 @@ export default function NavBar({ slot }: NavBarProps) {
       <NavLink className="navigation" to={`${basePath}/legs`}>
         Leg Stats
       </NavLink>
+      <NavLink className="navigation" to="/planner">
+        Departure planner
+      </NavLink>
       <NavLink className="navigation" to={`${basePath}/about`}>
         About
       </NavLink>

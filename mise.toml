@@ -57,3 +57,24 @@ if [ -d .duckdb/extensions ] && [ -z "${DUCKDB_EXTENSION_DIRECTORY:-}" ]; then
 fi
 exec uv run python -m kollektivkart.etl.maintain data --keep-days "${usage_keep_days}"
 '''
+
+[tasks."dev:api"]
+description = "Run the API on the lake in data/ (port 5050)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [ -d .duckdb/extensions ] && [ -z "${DUCKDB_EXTENSION_DIRECTORY:-}" ]; then
+  export DUCKDB_EXTENSION_DIRECTORY="$PWD/.duckdb/extensions"
+fi
+STATS_SOURCE=lake exec uv run flask --app kollektivkart.webapp:server run --port 5050
+'''
+
+[tasks."dev:frontend"]
+description = "Run the frontend dev server against the API on port 5050"
+dir = "frontend"
+env = { VITE_API_BASE_URL = "http://127.0.0.1:5050/api/" }
+run = "npm run dev -- --port 5173"
+
+[tasks.dev]
+description = "Run the API and the frontend against the lake in data/"
+depends = ["dev:api", "dev:frontend"]
