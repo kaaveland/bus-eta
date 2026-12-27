@@ -162,11 +162,7 @@ def planner_trips(from_group: str, to_group: str) -> Response:
     if origin is None or destination is None or latest is None:
         return json_response(dict(error="unknown stop"), status=404)
     first = latest - timedelta(days=PLANNER_DAYS - 1)
-    start = request.args.get("start", 0, type=int)
-    end = request.args.get("end", 2 * 86400, type=int)
-    trips = queries.planner_trips(
-        g.db, origin[1], destination[1], first, latest, start=start, end=end
-    )
+    trips = queries.planner_trips(g.db, origin[1], destination[1], first, latest)
     return json_response(
         {
             "from": dict(id=from_group, name=origin[0]),

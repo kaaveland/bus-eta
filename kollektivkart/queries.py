@@ -344,8 +344,6 @@ with a as (
     case when not b.estimated then b.aimedArrivalTime + to_seconds(b.arrival_delay) end as arr
   from a join b using (operatingDate, serviceJourneyId)
   where a.sequenceNr < b.sequenceNr and a.aimedDepartureTime is not null
-    and epoch(timezone('Europe/Oslo', a.aimedDepartureTime) - a.operatingDate::timestamp)
-      between $start and $end
   -- A journey that passes A several times is a departure from each pass
   qualify row_number() over (
     partition by a.operatingDate, a.serviceJourneyId, a.sequenceNr order by b.sequenceNr
@@ -371,10 +369,7 @@ def planner_trips(
     to_ids: list[str],
     first: date,
     last: date,
-    start: int = 0,
-    end: int = 2 * 86400,
 ) -> pd.DataFrame:
-    """Trips that leave A between `start` and `end`, in seconds after midnight."""
     df = db.execute(
         _planner_trips,
         dict(
@@ -382,8 +377,6 @@ def planner_trips(
             to_ids=to_ids,
             first=first,
             last=last,
-            start=start,
-            end=end,
         ),
     ).df()
     df["line"] = df["line_ref"].map(_line_label)

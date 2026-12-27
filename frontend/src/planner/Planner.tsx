@@ -203,40 +203,42 @@ export default function Planner({ partitions }: PlannerProps) {
             </>
           )}
           {analysis.departures.length > 0 && (
-            <table className="departures">
-              <caption>
-                Departures from {response.from.name} between{" "}
-                {clock(deadline - WINDOW_MINUTES * 60)} and {clock(deadline)}
-              </caption>
-              <thead>
-                <tr>
-                  <th>Line</th>
-                  <th>Leaves</th>
-                  <th>Typically late</th>
-                  <th>Ride</th>
-                  <th>In time</th>
-                  <th>Still there 1 min after</th>
-                  <th>2 min after</th>
-                  <th>Days</th>
-                </tr>
-              </thead>
-              <tbody>
-                {analysis.departures.map((d) => (
-                  <tr key={`${d.line}-${d.scheduled}`}>
-                    <td>{d.line}</td>
-                    <td>{clock(d.scheduled)}</td>
-                    <td>{(d.lateAtStop / 60).toFixed(1)} min</td>
-                    <td>
-                      {minutes(d.ride.p50)} min (≤ {minutes(d.ride.p90)})
-                    </td>
-                    <td>{Math.round(d.inTime * 100)}%</td>
-                    <td>{Math.round(d.caughtOneMinuteLate * 100)}%</td>
-                    <td>{Math.round(d.caughtTwoMinutesLate * 100)}%</td>
-                    <td>{d.days}</td>
+            <div className="table-scroll">
+              <table className="departures">
+                <caption>
+                  Departures from {response.from.name} between{" "}
+                  {clock(deadline - WINDOW_MINUTES * 60)} and {clock(deadline)}
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Line</th>
+                    <th>Leaves</th>
+                    <th>Typically late</th>
+                    <th>Ride</th>
+                    <th>In time</th>
+                    <th>Still there 1 min after</th>
+                    <th>2 min after</th>
+                    <th>Days</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {analysis.departures.map((d) => (
+                    <tr key={`${d.line}-${d.scheduled}`}>
+                      <td>{d.line}</td>
+                      <td>{clock(d.scheduled)}</td>
+                      <td>{(d.lateAtStop / 60).toFixed(1)} min</td>
+                      <td>
+                        {minutes(d.ride.p50)} min (≤ {minutes(d.ride.p90)})
+                      </td>
+                      <td>{Math.round(d.inTime * 100)}%</td>
+                      <td>{Math.round(d.caughtOneMinuteLate * 100)}%</td>
+                      <td>{Math.round(d.caughtTwoMinutesLate * 100)}%</td>
+                      <td>{d.days}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <p className="planner-note">
             Based on {analysis.days} {days.plural} from {response.first} to{" "}

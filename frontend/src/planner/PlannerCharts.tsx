@@ -1,5 +1,6 @@
 import Plot from "react-plotly.js";
 import { clock, type MinuteStats, type Quantiles } from "./analysis.ts";
+import useNarrow from "./useNarrow.ts";
 
 // One hue, light to dark: outer band, inner band, median
 const OUTER = "#cce3fd";
@@ -109,6 +110,7 @@ export default function PlannerCharts({
   fromName,
   toName,
 }: PlannerChartsProps) {
+  const narrow = useNarrow();
   const x = minutes.map((m) => asTime(m.at));
   const data = [
     ...bands(
@@ -181,16 +183,23 @@ export default function PlannerCharts({
       data={data}
       layout={{
         autosize: true,
-        height: 720,
-        margin: { l: 70, r: 20, t: 30, b: 40 },
+        height: narrow ? 520 : 720,
+        margin: narrow
+          ? { l: 45, r: 10, t: 10, b: 70 }
+          : { l: 70, r: 20, t: 30, b: 40 },
         paper_bgcolor: "#f5f5f0",
         plot_bgcolor: "#ffffff",
         hovermode: "x unified",
-        legend: { orientation: "h", x: 0, y: 1.07 },
+        // Dragging would zoom, and on a phone it should scroll the page
+        dragmode: false,
+        legend: narrow
+          ? { orientation: "h", x: 0, y: -0.06, yanchor: "top" }
+          : { orientation: "h", x: 0, y: 1.07 },
         xaxis: {
           type: "date",
           tickformat: "%H:%M",
-          title: { text: `When you're at ${fromName}` },
+          title: { text: narrow ? "" : `When you're at ${fromName}` },
+          fixedrange: true,
           hoverformat: "%H:%M",
           gridcolor: GRID,
           // The hover cursor: light, so it doesn't look like the answer line
@@ -203,18 +212,21 @@ export default function PlannerCharts({
         yaxis: {
           domain: [0.45, 1],
           title: { text: "Stop to stop (min)" },
+          fixedrange: true,
           rangemode: "tozero",
           gridcolor: GRID,
         },
         yaxis2: {
           domain: [0.22, 0.4],
           title: { text: "Wait (min)" },
+          fixedrange: true,
           rangemode: "tozero",
           gridcolor: GRID,
         },
         yaxis3: {
           domain: [0, 0.17],
           title: { text: "In time (%)" },
+          fixedrange: true,
           range: [0, 105],
           gridcolor: GRID,
         },

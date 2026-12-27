@@ -337,3 +337,125 @@ body {
 .departures td:first-child {
   text-align: left;
 }
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* Phones: one margin instead of two, and inputs big enough to tap */
+@media (max-width: 600px) {
+  nav {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding: 0.75rem;
+    font-size: 1rem;
+  }
+
+  h2 {
+    margin: 1rem 0;
+    font-size: 1.4rem;
+  }
+
+  .content {
+    padding: 0 0.75rem;
+  }
+
+  .controls {
+    padding: 0.5rem 0;
+    gap: 0.75rem;
+  }
+
+  .controls label {
+    min-width: 0;
+  }
+
+  /* iOS zooms in on focus when the text is smaller than this */
+  .controls input,
+  .controls select {
+    font-size: 16px;
+  }
+
+  /* From and To on their own rows with swap beside them, the rest below */
+  .planner .controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    align-items: end;
+  }
+
+  .planner .controls > .stop-search:first-child {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+
+  .planner .controls > .swap {
+    grid-column: 4;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .planner .controls > .swap + .stop-search {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+
+  .planner .controls input,
+  .planner .controls select,
+  .stop-search input {
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .stop-results {
+    right: 0;
+    min-width: 0;
+  }
+
+  .stop-results li {
+    padding: 0.7rem 0.6rem;
+  }
+
+  .swap {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 1.2rem;
+  }
+
+  .answer-card {
+    margin: 0 0 1rem;
+    padding: 1rem;
+  }
+
+  .answer-headline {
+    font-size: 1.4rem;
+  }
+
+  .answer-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem 1rem;
+  }
+
+  .answer-stats dd {
+    font-size: 1.25rem;
+  }
+
+  .planner-hint,
+  .planner-note,
+  .planner-loading,
+  .planner-explain,
+  .departures {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .departures th,
+  .departures td {
+    padding: 0.3rem 0.4rem;
+  }
+
+  /* The catch-it-late columns and day counts don't fit */
+  .departures th:nth-child(n + 6),
+  .departures td:nth-child(n + 6) {
+    display: none;
+  }
+}
