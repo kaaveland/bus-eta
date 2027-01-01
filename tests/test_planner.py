@@ -86,21 +86,6 @@ def test_estimated_times_are_unknown(db):
     assert trips["arr"].tolist() == [8 * 3600 + 720]
 
 
-def test_trips_are_limited_to_departures_in_the_window(db):
-    day = date(2025, 10, 7)
-    add_group(db, "A", "Home", ["A1"])
-    add_group(db, "B", "Work", ["B1"])
-    for i, hour in enumerate([7, 8, 9]):
-        add_call(db, day, f"J{i}", 1, "A1", local(day, hour, 0))
-        add_call(db, day, f"J{i}", 2, "B1", local(day, hour, 12))
-
-    trips = queries.planner_trips(
-        db, ["A1"], ["B1"], day, day, start=8 * 3600, end=8 * 3600 + 3599
-    )
-
-    assert trips["sched_dep"].tolist() == [8 * 3600]
-
-
 def test_search_finds_groups_with_service_and_their_lines(db):
     day = date(2025, 10, 7)
     add_group(db, "LERK", "Lerkendal", ["L1"])

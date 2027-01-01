@@ -16,8 +16,6 @@ export type DayFilter = "weekdays" | "saturday" | "sunday";
 
 export interface AnalysisOptions {
   deadline: number;
-  // Minutes at the stop to look at, ending at the deadline
-  windowMinutes: number;
   days: DayFilter;
   // Share of days that should make the deadline, 0-1
   target: number;
@@ -67,6 +65,8 @@ export interface DepartureStats {
 export interface Analysis {
   days: number;
   coverage: number;
+  windowStart: number;
+  windowEnd: number;
   minutes: MinuteStats[];
   recommendation: MinuteStats | null;
   departures: DepartureStats[];
@@ -84,6 +84,22 @@ interface Bus {
 const UNKNOWN_SLACK = 180;
 // Fewer days than this at a minute is too little to say anything
 const MIN_DAYS = 10;
+// Minimum width of the analysed departure window
+const MIN_WINDOW = 60 * 60;
+// Margin kept after the last minute that can still make the deadline
+const TAIL_MARGIN = 15 * 60;
+// Margin kept before the recommended minute so it isn't pinned to the left edge
+const LEAD_MARGIN = 20 * 60;
+// Round dynamic window bounds to 5-minute marks
+const WINDOW_STEP = 5 * 60;
+// Ignore isolated outlier days when finding the latest minute that can make it
+const POSSIBLE_SHARE = 0.05;
+
+const roundUp = (seconds: number, step: number) =>
+  Math.ceil(seconds / step) * step;
+
+const roundDown = (seconds: number, step: number) =>
+  Math.floor(seconds / step) * step;
 
 const dayMatches = (weekday: number, days: DayFilter) =>
   days === "weekdays"
@@ -128,8 +144,8 @@ const mode = (values: string[]): string => {
 };
 
 export const clock = (seconds: number): string => {
-  const minutes = Math.round(seconds / 60);
-  const h = Math.floor(minutes / 60) % 24;
+  const minutes = ((Math.round(seconds / 60) % 1440) + 1440) % 1440;
+  const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
 };
@@ -146,16 +162,107 @@ const firstLeavingAfter = (buses: Bus[], t: number): number => {
   return lo;
 };
 
+// Share of days that reach the destination by the deadline when arriving at
+// the stop at `at`, or null when fewer than MIN_DAYS are usable.
+const inTimeAt = (
+  known: Map<string, Bus[]>,
+  unknown: Map<string, number[]>,
+  at: number,
+  deadline: number,
+): number | null => {
+  let count = 0;
+  let inTime = 0;
+  for (const [date, buses] of known) {
+    const next = buses[firstLeavingAfter(buses, at)];
+    if (!next) continue;
+    const maybeMissed = unknown
+      .get(date)!
+      .some((s) => s >= at - UNKNOWN_SLACK && s <= next.dep);
+    if (maybeMissed) continue;
+    count++;
+    if (next.arr <= deadline) inTime++;
+  }
+  return count >= MIN_DAYS ? inTime / count : null;
+};
+
+// Pick the departure window to analyse and plot, centred on the transition
+// from making the deadline to missing it so long or infrequent journeys work
+// without showing hours of empty 0% tail.
+function chooseWindow(
+  known: Map<string, Bus[]>,
+  unknown: Map<string, number[]>,
+  deadline: number,
+  target: number,
+): { start: number; end: number } | null {
+  const deadlineMin = roundDown(deadline, 60);
+  let earliestDep = Infinity;
+  const rides: number[] = [];
+  for (const buses of known.values()) {
+    if (buses.length > 0 && buses[0].dep < earliestDep) {
+      earliestDep = buses[0].dep;
+    }
+    for (const bus of buses) {
+      if (bus.arr > bus.dep) rides.push(bus.arr - bus.dep);
+    }
+  }
+  if (earliestDep === Infinity) {
+    return {
+      start: Math.max(0, deadlineMin - MIN_WINDOW),
+      end: deadlineMin,
+    };
+  }
+
+  const scanStart = Math.max(0, roundDown(earliestDep, 60));
+  const possibleThreshold = Math.min(target, POSSIBLE_SHARE);
+  let recommendationAt: number | null = null;
+  let lastPossibleAt: number | null = null;
+  let bestShare = 0;
+  let bestAt: number | null = null;
+
+  for (let at = deadlineMin; at >= scanStart; at -= 60) {
+    const share = inTimeAt(known, unknown, at, deadline);
+    if (share === null) continue;
+    if (lastPossibleAt === null && share >= possibleThreshold) {
+      lastPossibleAt = at;
+    }
+    if (share >= target) {
+      recommendationAt = at;
+      break;
+    }
+    if (share > bestShare + 0.02) {
+      bestShare = share;
+      bestAt = at;
+    }
+  }
+
+  if (lastPossibleAt !== null) {
+    const end = Math.min(
+      deadlineMin,
+      roundUp(lastPossibleAt + TAIL_MARGIN, WINDOW_STEP),
+    );
+    let start = end - MIN_WINDOW;
+    const anchor = recommendationAt ?? bestAt;
+    if (anchor !== null) {
+      start = Math.min(start, roundDown(anchor - LEAD_MARGIN, WINDOW_STEP));
+    }
+    return { start: Math.max(0, start), end };
+  }
+
+  // Nothing makes the deadline: frame where a departure would have had to leave
+  const typicalRide = rides.length > 0 ? quantiles(rides).p50 : 0;
+  const rawEnd = deadlineMin - typicalRide + TAIL_MARGIN;
+  if (rawEnd <= 0) return null;
+  const end = Math.min(deadlineMin, roundUp(rawEnd, WINDOW_STEP));
+  return { start: Math.max(0, end - MIN_WINDOW), end };
+}
+
 export function analyse(
   trips: PlannerTrips,
   options: AnalysisOptions,
 ): Analysis {
-  const { deadline, windowMinutes, days, target } = options;
+  const { deadline, days, target } = options;
   const known = new Map<string, Bus[]>();
   const unknown = new Map<string, number[]>();
-  let measured = 0;
-  let inWindow = 0;
-  const windowStart = deadline - windowMinutes * 60;
 
   for (let i = 0; i < trips.date.length; i++) {
     if (!dayMatches(trips.weekday[i], days)) continue;
@@ -163,14 +270,11 @@ export function analyse(
     const dep = trips.dep[i];
     const arr = trips.arr[i];
     const scheduled = trips.sched_dep[i];
-    const counts = scheduled >= windowStart && scheduled <= deadline;
-    if (counts) inWindow++;
     if (!known.has(date)) {
       known.set(date, []);
       unknown.set(date, []);
     }
     if (dep !== null && arr !== null) {
-      if (counts) measured++;
       known.get(date)!.push({ line: trips.line[i], scheduled, dep, arr });
     } else {
       unknown.get(date)!.push(scheduled);
@@ -178,8 +282,38 @@ export function analyse(
   }
   for (const buses of known.values()) buses.sort((a, b) => a.dep - b.dep);
 
+  const window = chooseWindow(known, unknown, deadline, target);
+  if (!window) {
+    return {
+      days: known.size,
+      coverage: 0,
+      windowStart: 0,
+      windowEnd: 0,
+      minutes: [],
+      recommendation: null,
+      departures: [],
+    };
+  }
+  const { start: windowStart, end: windowEnd } = window;
+
+  let measured = 0;
+  let inWindow = 0;
+  for (const buses of known.values()) {
+    for (const bus of buses) {
+      if (bus.scheduled >= windowStart && bus.scheduled <= windowEnd) {
+        inWindow++;
+        measured++;
+      }
+    }
+  }
+  for (const scheds of unknown.values()) {
+    for (const s of scheds) {
+      if (s >= windowStart && s <= windowEnd) inWindow++;
+    }
+  }
+
   const minutes: MinuteStats[] = [];
-  for (let at = windowStart; at <= deadline; at += 60) {
+  for (let at = windowStart; at <= windowEnd; at += 60) {
     const wait: number[] = [];
     const ride: number[] = [];
     const journey: number[] = [];
@@ -229,15 +363,18 @@ export function analyse(
   return {
     days: known.size,
     coverage: inWindow ? measured / inWindow : 0,
+    windowStart,
+    windowEnd,
     minutes,
     recommendation,
-    departures: departureStats(known, windowStart, deadline),
+    departures: departureStats(known, windowStart, windowEnd, deadline),
   };
 }
 
 function departureStats(
   known: Map<string, Bus[]>,
   windowStart: number,
+  windowEnd: number,
   deadline: number,
 ): DepartureStats[] {
   // Buses on one timetable (extra buses at peak) are one departure: you
@@ -245,7 +382,7 @@ function departureStats(
   const groups = new Map<string, Map<string, Bus[]>>();
   for (const [date, buses] of known) {
     for (const bus of buses) {
-      if (bus.scheduled < windowStart || bus.scheduled > deadline) continue;
+      if (bus.scheduled < windowStart || bus.scheduled > windowEnd) continue;
       const key = `${bus.line}|${bus.scheduled}`;
       if (!groups.has(key)) groups.set(key, new Map());
       const perDay = groups.get(key)!;

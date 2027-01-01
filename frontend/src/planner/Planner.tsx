@@ -23,7 +23,6 @@ const DAYS: { value: DayFilter; label: string; plural: string }[] = [
   { value: "saturday", label: "Saturdays", plural: "Saturdays" },
   { value: "sunday", label: "Sundays", plural: "Sundays" },
 ];
-const WINDOW_MINUTES = 60;
 
 const parseClock = (text: string | null, fallback: number) => {
   const match = /^(\d{1,2}):(\d{2})$/.exec(text ?? "");
@@ -87,7 +86,6 @@ export default function Planner({ partitions }: PlannerProps) {
       response
         ? analyse(response.trips, {
             deadline,
-            windowMinutes: WINDOW_MINUTES,
             days: days.value,
             target,
           })
@@ -181,6 +179,8 @@ export default function Planner({ partitions }: PlannerProps) {
           {stale && <Loading />}
           <Answer
             recommendation={analysis.recommendation}
+            hasDirectTrips={response.trips.date.length > 0}
+            hasDays={analysis.days > 0}
             fromName={response.from.name}
             toName={response.to.name}
             deadline={deadline}
@@ -207,7 +207,7 @@ export default function Planner({ partitions }: PlannerProps) {
               <table className="departures">
                 <caption>
                   Departures from {response.from.name} between{" "}
-                  {clock(deadline - WINDOW_MINUTES * 60)} and {clock(deadline)}
+                  {clock(analysis.windowStart)} and {clock(analysis.windowEnd)}
                 </caption>
                 <thead>
                   <tr>
@@ -265,6 +265,8 @@ function Loading() {
 
 interface AnswerProps {
   recommendation: MinuteStats | null;
+  hasDirectTrips: boolean;
+  hasDays: boolean;
   fromName: string;
   toName: string;
   deadline: number;
@@ -274,6 +276,8 @@ interface AnswerProps {
 
 function Answer({
   recommendation,
+  hasDirectTrips,
+  hasDays,
   fromName,
   toName,
   deadline,
@@ -282,13 +286,21 @@ function Answer({
 }: AnswerProps) {
   const goal = `To reach ${toName} by ${clock(deadline)} on ${targetLabel.toLowerCase()} (${daysLabel})`;
   if (!recommendation) {
+    const headline = !hasDirectTrips
+      ? "No direct trips between these stops"
+      : !hasDays
+        ? `No direct trips on ${daysLabel}`
+        : "No departure gets you there in time";
+    const hint = !hasDirectTrips
+      ? "Only direct journeys without changes are counted."
+      : !hasDays
+        ? "Try another day."
+        : "Try a later deadline or a lower target.";
     return (
       <section className="answer-card answer-card-empty">
         <p className="answer-lead">{goal}</p>
-        <p className="answer-headline">
-          No time in the hour before gets you there
-        </p>
-        <p className="answer-bus">Try a later deadline or a lower target.</p>
+        <p className="answer-headline">{headline}</p>
+        <p className="answer-bus">{hint}</p>
       </section>
     );
   }

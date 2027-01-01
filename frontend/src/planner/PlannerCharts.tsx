@@ -158,6 +158,12 @@ export default function PlannerCharts({
         },
       ]
     : [];
+  const firstAt = minutes[0]?.at ?? 0;
+  const lastAt = minutes[minutes.length - 1]?.at ?? firstAt;
+  const labelLeft =
+    recommendation !== null &&
+    lastAt > firstAt &&
+    (recommendation.at - firstAt) / (lastAt - firstAt) > 0.65;
   const recommendationLabel = recommendation
     ? [
         {
@@ -165,9 +171,9 @@ export default function PlannerCharts({
           yref: "paper" as const,
           x: asTime(recommendation.at),
           y: 1,
-          xanchor: "left" as const,
+          xanchor: labelLeft ? ("right" as const) : ("left" as const),
           yanchor: "top" as const,
-          xshift: 4,
+          xshift: labelLeft ? -4 : 4,
           showarrow: false,
           text: `Be there by ${clock(recommendation.at)}`,
           font: { color: INK, size: 13 },
