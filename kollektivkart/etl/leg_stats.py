@@ -21,7 +21,7 @@ FROM legs
 """
 
 _stop_line = """
-SELECT DISTINCT lineRef, dataSource, from_stop, to_stop
+SELECT DISTINCT lineRef, dataSource, from_stop, to_stop, from_stop_id, to_stop_id
 FROM legs
 """
 

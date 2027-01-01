@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
 
-from kollektivkart.etl import lake, legs
+from kollektivkart.etl import lake, leg_stats, legs
 
 DAY = date(2025, 10, 7)
 
@@ -52,18 +52,18 @@ def add_journey(
         add_call(db, journey_id, seq, len(estimated), estimated=est, cancelled=canc)
 
 
-def add_stops(db, count: int):
+def add_stops(db, count: int, name_prefix: str = "S"):
     for i in range(count):
         lat = 63.4 + 0.005 * i
         db.execute(
             "insert into stops by name select $id as id, $name as name, "
             "10.4 as location_longitude, $lat as location_latitude",
-            dict(id=f"S{i}", name=f"S{i}", lat=lat),
+            dict(id=f"S{i}", name=f"{name_prefix}{i}", lat=lat),
         )
         db.execute(
             "insert into quays by name select $id as id, $stop as stopPlaceRef, "
             "$name as name, 10.4 as location_longitude, $lat as location_latitude",
-            dict(id=f"Q{i}", stop=f"S{i}", name=f"S{i}", lat=lat),
+            dict(id=f"Q{i}", stop=f"S{i}", name=f"{name_prefix}{i}", lat=lat),
         )
 
 
@@ -126,6 +126,21 @@ def test_legs_carry_stop_place_ids(db):
     assert db.execute(
         "select from_stop_id, to_stop_id from legs order by sequenceNr"
     ).fetchall() == [("S0", "S1"), ("S1", "S2")]
+
+
+def test_stop_line_carries_stop_place_ids(db):
+    add_stops(db, 3, name_prefix="Stop ")
+    add_journey(db, "J", [False] * 3)
+    legs.run_job(db, False, from_date=DAY)
+    leg_stats.write_lookups(db)
+
+    assert db.execute(
+        "select lineRef, dataSource, from_stop, to_stop, from_stop_id, to_stop_id "
+        "from stop_line order by from_stop_id"
+    ).fetchall() == [
+        ("L:1", "SRC", "Stop 0", "Stop 1", "S0", "S1"),
+        ("L:1", "SRC", "Stop 1", "Stop 2", "S1", "S2"),
+    ]
 
 
 def test_schema_adds_stop_id_columns_to_existing_legs(db):
